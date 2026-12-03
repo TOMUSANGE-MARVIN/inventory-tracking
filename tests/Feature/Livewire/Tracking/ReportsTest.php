@@ -14,9 +14,10 @@ use App\Services\TrackingReports;
 use Livewire\Livewire;
 
 beforeEach(function () {
-    $this->hq = Warehouse::factory()->create(['name' => 'Head Office']);
-    $this->kansanga = Warehouse::factory()->create(['name' => 'Kansanga Branch']);
-    $this->ntinda = Warehouse::factory()->create(['name' => 'Ntinda Branch']);
+    // Fixed ids: the factory picks random ones, and reports list locations by id.
+    $this->hq = Warehouse::factory()->create(['id' => 901, 'name' => 'Head Office']);
+    $this->kansanga = Warehouse::factory()->create(['id' => 902, 'name' => 'Kansanga Branch']);
+    $this->ntinda = Warehouse::factory()->create(['id' => 903, 'name' => 'Ntinda Branch']);
 
     $this->super = User::factory()->create(['name' => 'Grace'])->assignRole('admin');
     $this->kansangaAdmin = User::factory()->create(['name' => 'Kansanga Admin'])->assignRole('branch-admin');
