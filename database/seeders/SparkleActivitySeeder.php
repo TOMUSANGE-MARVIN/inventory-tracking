@@ -4,13 +4,11 @@ declare(strict_types=1);
 
 namespace Database\Seeders;
 
-use App\Enums\BoxStatus;
 use App\Enums\ItemStatus;
 use App\Enums\ScanAction;
 use App\Enums\TransferStatus;
 use App\Models\Product;
 use App\Models\ProductWarehouse;
-use App\Models\StockBox;
 use App\Models\StockItem;
 use App\Models\Transfer;
 use App\Models\User;
@@ -43,8 +41,8 @@ class SparkleActivitySeeder extends Seeder
 
             // A delivery reaches Head Office every few days.
             if ($daysAgo % 4 === 0) {
-                foreach (range(1, mt_rand(1, 3)) as $box) {
-                    $this->at($day, 8, fn () => $tracking->receiveBoxedDelivery($hq->id, [$products->random()->id => mt_rand(6, 12)], 'B' . $day->format('md'), 'Supplier delivery'));
+                foreach (range(1, mt_rand(1, 3)) as $n) {
+                    $this->at($day, 8, fn () => $tracking->receiveArrival($products->random(), $hq->id, mt_rand(6, 12), 'B' . $day->format('md'), 'Supplier delivery'));
                 }
             }
 
@@ -60,13 +58,10 @@ class SparkleActivitySeeder extends Seeder
 
             // Head Office sends one or two branches a top-up.
             foreach ($branches->random(mt_rand(1, 2)) as $branch) {
-                // A sealed box or two, plus a few loose units.
-                $boxIds = StockBox::query()->where('warehouse_id', $hq->id)->where('status', BoxStatus::PACKED)
-                    ->inRandomOrder()->limit(mt_rand(0, 2))->pluck('id')->all();
-                $ids = StockItem::query()->where('warehouse_id', $hq->id)->where('status', ItemStatus::IN_STOCK)->whereNull('box_id')
-                    ->inRandomOrder()->limit(mt_rand(0, 4))->pluck('id')->all();
-                if ($ids || $boxIds) {
-                    $this->at($day, 11, fn () => $tracking->dispatch($hq->id, $branch->id, $ids, null, $boxIds));
+                $ids = StockItem::query()->where('warehouse_id', $hq->id)->where('status', ItemStatus::IN_STOCK)
+                    ->inRandomOrder()->limit(mt_rand(2, 12))->pluck('id')->all();
+                if ($ids) {
+                    $this->at($day, 11, fn () => $tracking->dispatch($hq->id, $branch->id, $ids));
                 }
             }
 

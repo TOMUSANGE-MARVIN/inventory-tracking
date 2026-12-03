@@ -13,7 +13,6 @@ class StockScan extends Model
     protected $fillable = [
         'product_id',
         'stock_item_id',
-        'box_id',
         'warehouse_id',
         'transfer_id',
         'action',
@@ -39,11 +38,6 @@ class StockScan extends Model
     public function item(): BelongsTo
     {
         return $this->belongsTo(StockItem::class, 'stock_item_id');
-    }
-
-    public function box(): BelongsTo
-    {
-        return $this->belongsTo(StockBox::class, 'box_id');
     }
 
     public function warehouse(): BelongsTo

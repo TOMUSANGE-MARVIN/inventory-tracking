@@ -74,15 +74,14 @@
         <div class="panel py-16 px-6 text-center">
             <span class="mx-auto w-14 h-14 rounded-2xl grid place-items-center bg-primary-50 dark:bg-gray-800 text-primary-600"><i class="fas fa-boxes text-xl"></i></span>
             <h2 class="mt-4 text-lg font-semibold text-gray-900 dark:text-white">{{ __('Pick a product') }}</h2>
-            <p class="mt-1 text-sm text-gray-500 max-w-md mx-auto">{{ __('You will see every box it was recorded in, everything that happened to each box, and where its units are now.') }}</p>
+            <p class="mt-1 text-sm text-gray-500 max-w-md mx-auto">{{ __('You will see every unit of it, everything that happened to each one, and where it is now.') }}</p>
         </div>
     @else
         <div wire:loading.class="opacity-60" class="space-y-5 transition">
             {{-- Headline counts --}}
-            <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
+            <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3 sm:gap-4">
                 @foreach ([
-                    [__('Boxes recorded'), number_format($summary['boxes']), 'box', 'bg-[#2a78d6]/12 text-[#1f62b3] dark:text-[#8db8f0]', null],
-                    [__('Units arrived'), number_format($summary['arrived']), 'box-open', 'bg-[#1baf7a]/12 text-[#13805a] dark:text-[#7fd6b5]', $summary['arrived_loose'] ? __(':n loose', ['n' => $summary['arrived_loose']]) : null],
+                    [__('Units arrived'), number_format($summary['arrived']), 'box-open', 'bg-[#1baf7a]/12 text-[#13805a] dark:text-[#7fd6b5]', null],
                     [__('Units dispatched'), number_format($summary['dispatched']), 'truck', 'bg-[#eda100]/15 text-[#a06d00] dark:text-[#f2c45a]', null],
                     [__('Delivered to branch'), number_format($summary['delivered']), 'check-circle', 'bg-[#6250d6]/12 text-[#4f3fb8] dark:text-[#b0a6f0]', null],
                     [__('Missing'), number_format($summary['missing']), 'exclamation-triangle', 'bg-[#d03b3b]/12 text-[#b02f2f] dark:text-[#f08a8a]', null],
@@ -99,98 +98,15 @@
                 @endforeach
             </div>
 
-            {{-- Boxes / loose items --}}
             <div class="flex flex-wrap items-center justify-between gap-3">
-                <nav class="flex gap-1" aria-label="{{ __('Show') }}">
-                    @foreach (['boxes' => ['box', __('Boxes'), $boxes->total()], 'loose' => ['tag', __('Loose items'), $loose->total()]] as $key => [$icon, $label, $count])
-                        <button type="button" wire:click="$set('section', '{{ $key }}')" @class([
-                            'inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition',
-                            'bg-primary-600 text-white shadow-sm shadow-primary-600/30' => $shown === $key,
-                            'bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-300 border border-gray-200 dark:border-gray-800 hover:text-gray-900' => $shown !== $key,
-                        ])><i class="fas fa-{{ $icon }}"></i>{{ $label }}<span @class(['text-xs px-1.5 rounded-full', 'bg-white/20' => $shown === $key, 'bg-gray-100 dark:bg-gray-800' => $shown !== $key])>{{ $count }}</span></button>
-                    @endforeach
-                </nav>
-                <span class="text-xs text-gray-500">{{ $shown === 'loose' ? __('Items that arrived on their own (not in a box), with any record in the period') : __('Boxes with any record in the period, latest first') }}</span>
+                <h2 class="text-sm font-semibold text-gray-900 dark:text-white">{{ trans_choice(':n unit|:n units', $units->total(), ['n' => $units->total()]) }}</h2>
+                <span class="text-xs text-gray-500">{{ __('Units with any record in the period, latest first') }}</span>
             </div>
 
-            @if ($shown === 'boxes')
-
-            @forelse ($boxes as $box)
-                @php($d = $details[$box->id])
-                <div class="panel overflow-hidden" x-data="{ open: {{ $loop->first ? 'true' : 'false' }} }" wire:key="box-{{ $box->id }}">
-                    <button type="button" @click="open = !open" class="w-full text-left p-4 flex flex-wrap items-center gap-x-4 gap-y-2 hover:bg-gray-50 dark:hover:bg-gray-800/50">
-                        <span class="w-10 h-10 shrink-0 rounded-xl grid place-items-center bg-primary-50 dark:bg-gray-800 text-primary-600"><i class="fas fa-box"></i></span>
-                        <div class="min-w-0 flex-1">
-                            <div class="flex flex-wrap items-center gap-2">
-                                <span class="font-mono font-semibold text-gray-900 dark:text-white whitespace-nowrap">{{ $box->code }}</span>
-                                <span class="whitespace-nowrap px-2 py-0.5 rounded-full text-xs font-medium {{ $box->status->color() }}">{{ $box->status->label() }}</span>
-                                @if ($box->batch)<span class="text-xs text-gray-500">{{ __('Batch :b', ['b' => $box->batch]) }}</span>@endif
-                            </div>
-                            <div class="text-sm text-gray-600 dark:text-gray-300">
-                                {{ trans_choice(':n unit of this product|:n units of this product', $d['mine_count'], ['n' => $d['mine_count']]) }}
-                                @if ($d['others']->isNotEmpty())<span class="text-gray-500"> · {{ __('also') }} {{ $d['others']->join(', ') }}</span>@endif
-                            </div>
-                            @if ($d['clients_all'] > 0)
-                                <div class="mt-1 inline-flex items-center gap-1.5 text-xs font-medium px-2 py-0.5 rounded-full bg-teal-100 text-teal-800"><i class="fas fa-user-check"></i>{{ trans_choice(':n client served with this box\'s items|:n clients served with this box\'s items', $d['clients_all'], ['n' => $d['clients_all']]) }}@if ($d['clients'] !== $d['clients_all']) ({{ __(':n in period', ['n' => $d['clients']]) }})@endif</div>
-                            @endif
-                        </div>
-                        <div class="text-sm sm:text-right">
-                            <div class="text-gray-900 dark:text-gray-100 font-medium"><i class="fas fa-map-marker-alt text-gray-400 mr-1"></i>{{ $box->whereabouts() ?: '—' }}</div>
-                            <div class="text-xs text-gray-500">{{ __('Recorded :date', ['date' => $box->created_at->format('j M Y')]) }}</div>
-                        </div>
-                        <i class="fas fa-chevron-down text-gray-400 transition" :class="open && 'rotate-180'"></i>
-                    </button>
-
-                    <div x-show="open" x-collapse class="border-t border-gray-100 dark:border-gray-800">
-                        <div class="grid grid-cols-1 xl:grid-cols-12">
-                            {{-- Records timeline --}}
-                            <div class="xl:col-span-7 p-4">
-                                <h3 class="text-sm font-semibold text-gray-900 dark:text-white mb-3">{{ __('Box records') }}</h3>
-                                @include('livewire.analytics.partials.timeline', ['events' => $d['events'], 'hidden' => $d['hidden_events'], 'actionIcon' => $actionIcon])
-                            </div>
-
-                            {{-- Units of this product --}}
-                            <div class="xl:col-span-5 p-4 bg-gray-50/60 dark:bg-gray-800/30 xl:border-l border-t xl:border-t-0 border-gray-100 dark:border-gray-800">
-                                <h3 class="text-sm font-semibold text-gray-900 dark:text-white mb-3">{{ __('Where its units are now') }}</h3>
-                                <div class="max-h-80 overflow-y-auto -mx-1">
-                                    <table class="min-w-full">
-                                        <thead><tr><th class="{{ $th }} px-1">{{ __('Unit') }}</th><th class="{{ $th }} px-1">{{ __('Status') }}</th><th class="{{ $th }} px-1">{{ __('Location') }}</th><th class="{{ $th }} px-1 text-right">{{ __('Clients') }}</th></tr></thead>
-                                        <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-                                            @foreach ($d['units'] as $u)
-                                                <tr>
-                                                    <td class="py-1.5 px-1 text-sm">
-                                                        <a href="{{ route('tracking.lookup', ['code' => $u['code']]) }}" wire:navigate class="font-mono text-primary-600 hover:underline whitespace-nowrap">{{ $u['code'] }}</a>
-                                                        @unless ($u['inside'])<span class="block text-[11px] text-gray-500">{{ __('taken out of box') }}</span>@endunless
-                                                    </td>
-                                                    <td class="py-1.5 px-1">@if ($u['status'])<span class="whitespace-nowrap px-2 py-0.5 rounded-full text-xs font-medium {{ $u['status']->color() }}">{{ $u['status']->label() }}</span>@endif</td>
-                                                    <td class="py-1.5 px-1 text-sm text-gray-700 dark:text-gray-300">{{ $u['location'] ?? '—' }}</td>
-                                                    <td class="py-1.5 px-1 text-sm text-right tabular-nums font-semibold text-gray-900 dark:text-gray-100">{{ $u['clients'] ?: '–' }}</td>
-                                                </tr>
-                                            @endforeach
-                                        </tbody>
-                                    </table>
-                                </div>
-                                <a href="{{ route('tracking.lookup', ['code' => $box->code]) }}" wire:navigate class="mt-3 inline-flex items-center gap-1.5 text-sm text-primary-600 hover:underline"><i class="fas fa-qrcode"></i>{{ __('Open box :code', ['code' => $box->code]) }}</a>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            @empty
-                <div class="panel py-12 px-6 text-center text-gray-500">
-                    <i class="fas fa-box-open text-3xl text-gray-300 dark:text-gray-600"></i>
-                    <p class="mt-3 text-sm">{{ __('No boxes with :name had any records between these dates.', ['name' => $product->name]) }}</p>
-                    @if ($loose->total())<button type="button" wire:click="$set('section', 'loose')" class="mt-2 text-sm text-primary-600 hover:underline">{{ trans_choice('See :n loose item|See :n loose items', $loose->total(), ['n' => $loose->total()]) }}</button>@endif
-                </div>
-            @endforelse
-
-            @if ($boxes->hasPages())
-                <div>{{ $boxes->links() }}</div>
-            @endif
-            @else
-            {{-- Loose items: one card per item --}}
-            @forelse ($loose as $item)
-                @php($d = $looseDetails[$item->id])
-                <div class="panel overflow-hidden" x-data="{ open: {{ $loop->first ? 'true' : 'false' }} }" wire:key="loose-{{ $item->id }}">
+            {{-- One card per unit --}}
+            @forelse ($units as $item)
+                @php($d = $details[$item->id])
+                <div class="panel overflow-hidden" x-data="{ open: {{ $loop->first ? 'true' : 'false' }} }" wire:key="unit-{{ $item->id }}">
                     <button type="button" @click="open = !open" class="w-full text-left p-4 flex flex-wrap items-center gap-x-4 gap-y-2 hover:bg-gray-50 dark:hover:bg-gray-800/50">
                         <span class="w-10 h-10 shrink-0 rounded-xl grid place-items-center bg-primary-50 dark:bg-gray-800 text-primary-600"><i class="fas fa-tag"></i></span>
                         <div class="min-w-0 flex-1">
@@ -221,13 +137,12 @@
             @empty
                 <div class="panel py-12 px-6 text-center text-gray-500">
                     <i class="fas fa-tag text-3xl text-gray-300 dark:text-gray-600"></i>
-                    <p class="mt-3 text-sm">{{ __('No loose items of :name had any records between these dates.', ['name' => $product->name]) }}</p>
+                    <p class="mt-3 text-sm">{{ __('No units of :name had any records between these dates.', ['name' => $product->name]) }}</p>
                 </div>
             @endforelse
 
-            @if ($loose->hasPages())
-                <div>{{ $loose->links() }}</div>
-            @endif
+            @if ($units->hasPages())
+                <div>{{ $units->links() }}</div>
             @endif
         </div>
     @endif

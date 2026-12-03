@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace App\Livewire\Tracking;
 
 use App\Models\Product;
-use App\Models\StockBox;
 use App\Models\StockItem;
 use App\Services\StockTrackingService;
 use App\Support\Branches;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -16,15 +16,12 @@ use Livewire\Component;
 use Throwable;
 
 /**
- * New stock: either a sealed box (QR on the box, a barcode on every unit inside,
- * box closed again) or loose items such as jerrycans (a barcode each, no box).
+ * New stock: scan or pick what arrived, and every unit gets its own barcode label.
  */
 #[Layout('layouts.app', ['plain' => true])]
 #[Title('Receive new stock')]
 class Arrivals extends Component
 {
-    public string $mode = 'box';
-
     public ?int $warehouseId = null;
 
     /** @var array<string, int> units per product id */
@@ -40,8 +37,6 @@ class Arrivals extends Component
     public string $note = '';
 
     public ?array $flash = null;
-
-    public ?int $createdBoxId = null;
 
     /** @var array<int> units created by the last save, for label printing */
     public array $createdIds = [];
@@ -102,24 +97,21 @@ class Arrivals extends Component
         Branches::authorize((int) $this->warehouseId);
 
         if ($this->lines === []) {
-            $this->flash = ['type' => 'error', 'message' => $this->mode === 'box' ? __('Add what was inside the box.') : __('Add the items that arrived.')];
+            $this->flash = ['type' => 'error', 'message' => __('Add the items that arrived.')];
 
             return;
         }
 
         try {
-            if ($this->mode === 'box') {
-                [$box, $items] = $service->receiveBoxedDelivery((int) $this->warehouseId, $this->lines, $this->batch ?: null, $this->note ?: null);
-                $this->createdBoxId = $box->id;
-                $message = __('Box :code recorded with :n units. Stick the QR on the box and a barcode on every unit, then close the box.', ['code' => $box->code, 'n' => $items->count()]);
-            } else {
+            $items = DB::transaction(function () use ($service) {
                 $items = collect();
                 foreach ($this->lines as $productId => $qty) {
                     $items = $items->merge($service->receiveArrival(Product::query()->findOrFail($productId), (int) $this->warehouseId, $qty, $this->batch ?: null, $this->note ?: null));
                 }
-                $this->createdBoxId = null;
-                $message = __(':n loose units recorded. Stick a barcode on each one.', ['n' => $items->count()]);
-            }
+
+                return $items;
+            });
+            $message = trans_choice(':n unit recorded. Stick its barcode on it.|:n units recorded. Stick a barcode on each one.', $items->count(), ['n' => $items->count()]);
         } catch (Throwable $throwable) {
             $this->flash = ['type' => 'error', 'message' => $throwable->getMessage()];
 
@@ -138,7 +130,6 @@ class Arrivals extends Component
     {
         $this->validate(['undoReason' => ['required', 'string', 'min:3', 'max:300']], [], ['undoReason' => __('reason')]);
 
-        $box = $this->createdBoxId ? StockBox::query()->find($this->createdBoxId) : null;
         $items = StockItem::query()->whereIn('id', $this->createdIds)->get();
 
         if ($items->isEmpty()) {
@@ -148,7 +139,7 @@ class Arrivals extends Component
         Branches::authorize((int) $items->first()->warehouse_id);
 
         try {
-            $service->undoDelivery($box ?? $items, $this->undoReason);
+            $service->undoDelivery($items, $this->undoReason);
         } catch (Throwable $throwable) {
             $this->flash = ['type' => 'error', 'message' => $throwable->getMessage()];
 
@@ -156,7 +147,7 @@ class Arrivals extends Component
         }
 
         $this->flash = ['type' => 'success', 'message' => trans_choice('Delivery undone: :n unit removed. Throw away its printed labels.|Delivery undone: :n units removed. Throw away their printed labels.', $items->count(), ['n' => $items->count()])];
-        $this->reset('createdIds', 'createdBoxId', 'undoReason');
+        $this->reset('createdIds', 'undoReason');
     }
 
     public function render()
@@ -165,7 +156,6 @@ class Arrivals extends Component
             'warehouses' => Branches::warehouses(),
             'products' => Product::query()->orderBy('name')->get(['id', 'name', 'code']),
             'lineProducts' => Product::query()->whereIn('id', array_keys($this->lines))->get(['id', 'name', 'code'])->keyBy('id'),
-            'createdBox' => $this->createdBoxId ? StockBox::query()->with('items.product:id,name', 'warehouse:id,name')->find($this->createdBoxId) : null,
             'created' => StockItem::query()->with('product:id,name')->whereIn('id', $this->createdIds)->orderBy('id')->get(),
         ]);
     }

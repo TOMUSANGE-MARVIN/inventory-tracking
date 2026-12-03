@@ -87,8 +87,8 @@ class Station extends Component
         $item = $service->findItem($code);
 
         if (! $item) {
-            $this->flash = ['type' => 'error', 'message' => $service->findBox($code)
-                ? __(':code is a box. Scan the barcode on the unit you are using.', ['code' => strtoupper(trim($code))])
+            $this->flash = ['type' => 'error', 'message' => $service->findProduct($code)
+                ? __('That is the product barcode. Scan the item\'s own SP- label instead.')
                 : __('No item found for code :code. Scan the item\'s SP- label.', ['code' => $code])];
 
             return;

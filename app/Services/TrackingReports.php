@@ -48,7 +48,7 @@ class TrackingReports
     public function lossRows(): Collection
     {
         return StockScan::query()
-            ->with('product:id,name,code,cost,price', 'warehouse:id,name', 'box:id,code', 'transfer:id,reference,dispatched_by,dispatched_at', 'transfer.dispatcher:id,name', 'user:id,name')
+            ->with('product:id,name,code,cost,price', 'warehouse:id,name', 'transfer:id,reference,dispatched_by,dispatched_at', 'transfer.dispatcher:id,name', 'user:id,name')
             ->where('action', ScanAction::MARKED_MISSING)
             ->whereIn('warehouse_id', $this->locationIds())
             ->whereBetween('created_at', [$this->from, $this->to])
@@ -58,7 +58,6 @@ class TrackingReports
                 'date' => $s->created_at,
                 'code' => $s->code,
                 'product' => $s->product?->name,
-                'box' => $s->box?->code,
                 'location' => $s->warehouse?->name,
                 'transfer' => $s->transfer?->reference,
                 'transfer_id' => $s->transfer_id,
@@ -480,7 +479,7 @@ class TrackingReports
     public function movementsQuery(?string $action = null)
     {
         return StockScan::query()
-            ->with('product:id,name', 'warehouse:id,name', 'user:id,name', 'transfer:id,reference', 'box:id,code')
+            ->with('product:id,name', 'warehouse:id,name', 'user:id,name', 'transfer:id,reference')
             ->whereIn('warehouse_id', $this->locationIds())
             ->whereBetween('created_at', [$this->from, $this->to])
             ->when($action, fn ($q) => $q->where('action', $action))

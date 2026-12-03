@@ -31,37 +31,6 @@
                 <h3 class="font-semibold text-gray-900 dark:text-gray-100">{{ __('Items on this transfer') }}
                     <span class="text-sm font-normal text-gray-500">({{ count($scannedIds) }} / {{ $transfer->total_qty }} {{ __('received') }})</span></h3>
 
-                {{-- Boxes: scan the box when it arrives, then every unit inside it. --}}
-                @foreach ($boxes as $boxCode => $units)
-                    @php($got = $units->whereIn('id', $scannedIds)->count())
-                    <div wire:key="rb-{{ $boxCode }}" class="rounded-xl border border-gray-200 dark:border-gray-800 p-3">
-                        <div class="flex items-center justify-between gap-2 text-sm">
-                            <span class="flex items-center gap-2 font-semibold text-gray-900 dark:text-white"><i class="fas fa-box text-primary-600"></i><span class="font-mono">{{ $boxCode }}</span>
-                                @if ($open)
-                                    @if (in_array($boxCode, $scannedBoxes, true))
-                                        <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-green-100 text-green-800"><i class="fas fa-check"></i> {{ __('box scanned') }}</span>
-                                    @else
-                                        <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800">{{ __('scan the box first') }}</span>
-                                    @endif
-                                @endif
-                            </span>
-                            <span @class(['font-medium', 'text-green-600' => $got === $units->count(), 'text-red-600' => ! $open && $got < $units->count(), 'text-gray-500' => $open && $got < $units->count()])>{{ $got }} / {{ $units->count() }}</span>
-                        </div>
-                        <div class="mt-2 flex flex-wrap gap-1">
-                            @foreach ($units as $item)
-                                @php($in = in_array($item->id, $scannedIds, true))
-                                <span wire:key="rbi-{{ $item->id }}" title="{{ $item->product?->name }}" @class([
-                                    'px-2 py-0.5 rounded text-xs font-mono',
-                                    'bg-green-100 text-green-800' => $in,
-                                    'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-300' => ! $in && $open,
-                                    'bg-red-100 text-red-800 line-through' => ! $in && ! $open,
-                                ])>{!! $in ? '<i class="fas fa-check mr-1"></i>' : '' !!}{{ $item->code }}</span>
-                            @endforeach
-                        </div>
-                        <div class="mt-1 text-[11px] text-gray-500">{{ $units->groupBy('product.name')->map(fn ($u, $name) => $u->count() . ' × ' . $name)->join(', ') }}</div>
-                    </div>
-                @endforeach
-
                 @foreach ($groups as $product => $items)
                     @php($got = $items->whereIn('id', $scannedIds)->count())
                     <div wire:key="rg-{{ md5($product) }}" class="border-b dark:border-gray-700 pb-2">

@@ -73,8 +73,8 @@ class TrackingReportExportController extends Controller
                 $d = $reports->losses();
 
                 return [
-                    ['Date', 'Unit', 'Product', 'Box', 'Location', 'Transfer', 'Sent by', 'Received by', 'Cost (UGX)', 'Selling (UGX)'],
-                    $d['rows']->map(fn ($r) => [$r['date']->format('Y-m-d H:i'), $r['code'], $r['product'], $r['box'], $r['location'], $r['transfer'], $r['dispatched_by'], $r['received_by'], $r['cost'], $r['price']]),
+                    ['Date', 'Unit', 'Product', 'Location', 'Transfer', 'Sent by', 'Received by', 'Cost (UGX)', 'Selling (UGX)'],
+                    $d['rows']->map(fn ($r) => [$r['date']->format('Y-m-d H:i'), $r['code'], $r['product'], $r['location'], $r['transfer'], $r['dispatched_by'], $r['received_by'], $r['cost'], $r['price']]),
                     ['Units missing' => (string) $d['totals']['units'], 'Value lost (cost)' => $ugx($d['totals']['cost']), 'Loss rate' => $d['totals']['rate'] === null ? '—' : $d['totals']['rate'] . '%', 'Units sent' => (string) $d['totals']['sent']],
                 ];
             })(),
@@ -128,9 +128,9 @@ class TrackingReportExportController extends Controller
                 ];
             })(),
             default => [
-                ['When', 'Unit', 'Product', 'Box', 'Action', 'Location', 'By', 'Transfer'],
+                ['When', 'Unit', 'Product', 'Action', 'Location', 'By', 'Transfer'],
                 $reports->movementsQuery($action)->limit(20000)->get()->map(fn ($s) => [
-                    $s->created_at->format('Y-m-d H:i'), $s->code, $s->product?->name, $s->box?->code, $s->action->label(), $s->warehouse?->name, $s->user?->name, $s->transfer?->reference,
+                    $s->created_at->format('Y-m-d H:i'), $s->code, $s->product?->name, $s->action->label(), $s->warehouse?->name, $s->user?->name, $s->transfer?->reference,
                 ]),
                 $reports->movementSummary()->filter(fn ($s) => $s['count'] > 0)->mapWithKeys(fn ($s) => [$s['action']->label() => (string) $s['count']])->all(),
             ],

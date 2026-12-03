@@ -14,7 +14,6 @@ class StockItem extends Model
     protected $fillable = [
         'code',
         'product_id',
-        'box_id',
         'warehouse_id',
         'status',
         'refill_count',
@@ -32,11 +31,6 @@ class StockItem extends Model
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);
-    }
-
-    public function box(): BelongsTo
-    {
-        return $this->belongsTo(StockBox::class, 'box_id');
     }
 
     public function warehouse(): BelongsTo

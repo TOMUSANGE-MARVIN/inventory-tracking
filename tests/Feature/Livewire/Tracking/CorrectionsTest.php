@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Enums\BoxStatus;
 use App\Enums\ItemStatus;
 use App\Enums\ScanAction;
 use App\Enums\TransferStatus;
@@ -12,7 +11,6 @@ use App\Livewire\Tracking\Receive;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductWarehouse;
-use App\Models\StockBox;
 use App\Models\StockCorrection;
 use App\Models\StockItem;
 use App\Models\StockScan;
@@ -40,23 +38,24 @@ beforeEach(function () {
 
     $this->actingAs($this->super);
     $this->service = app(StockTrackingService::class);
-    [$this->box, $this->items] = $this->service->receiveBoxedDelivery($this->hq->id, [$this->product->id => 4]);
+    $this->items = $this->service->receiveArrival($this->product, $this->hq->id, 4);
+    $this->ids = $this->items->pluck('id')->all();
 });
 
 // ------------------------------------------------------------------ Receiving rule
 
 it('lets only the receiving branch scan in and confirm its delivery', function () {
-    $transfer = $this->service->dispatch($this->hq->id, $this->kansanga->id, [], boxIds: [$this->box->id]);
+    $transfer = $this->service->dispatch($this->hq->id, $this->kansanga->id, $this->ids);
 
     // Super admin: can view, not receive.
     Livewire::test(Receive::class, ['transfer' => $transfer])
         ->assertSee('Waiting for Kansanga Branch')
-        ->call('scanned', $this->box->code)->assertSet('scannedBoxes', [])
+        ->call('scanned', $this->items->first()->code)->assertSet('scannedIds', [])
         ->call('confirm')->assertForbidden();
 
     // The branch admin receives it.
     $this->actingAs($this->kansangaAdmin);
-    $component = Livewire::test(Receive::class, ['transfer' => $transfer])->call('scanned', $this->box->code);
+    $component = Livewire::test(Receive::class, ['transfer' => $transfer]);
     foreach ($this->items as $item) {
         $component->call('scanned', $item->code);
     }
@@ -68,18 +67,18 @@ it('lets only the receiving branch scan in and confirm its delivery', function (
 
 it('lets head office receive deliveries sent back to it', function () {
     $this->actingAs($this->super);
-    [$box, $items] = $this->service->receiveBoxedDelivery($this->ntinda->id, [$this->product->id => 1]);
-    $transfer = $this->service->dispatch($this->ntinda->id, $this->hq->id, [], boxIds: [$box->id]);
+    $items = $this->service->receiveArrival($this->product, $this->ntinda->id, 1);
+    $transfer = $this->service->dispatch($this->ntinda->id, $this->hq->id, $items->pluck('id')->all());
 
     Livewire::test(Receive::class, ['transfer' => $transfer])
-        ->call('scanned', $box->code)->call('scanned', $items->first()->code)
+        ->call('scanned', $items->first()->code)
         ->call('confirm')->assertRedirect(route('tracking.transfers'));
 });
 
 // ------------------------------------------------------------------ Cancel dispatch
 
 it('cancels a dispatch and puts everything back where it was', function () {
-    $transfer = $this->service->dispatch($this->hq->id, $this->kansanga->id, [], boxIds: [$this->box->id]);
+    $transfer = $this->service->dispatch($this->hq->id, $this->kansanga->id, $this->ids);
     expect(stockAt($this->product, $this->hq))->toBe(0);
 
     // The receiving branch cannot cancel it.
@@ -94,14 +93,12 @@ it('cancels a dispatch and puts everything back where it was', function () {
 
     expect($transfer->fresh()->status)->toBe(TransferStatus::CANCELLED)
         ->and(stockAt($this->product, $this->hq))->toBe(4)
-        ->and($this->box->fresh())->status->toBe(BoxStatus::PACKED)
-        ->and($this->box->fresh()->warehouse_id)->toBe($this->hq->id)
         ->and(StockItem::query()->where('status', ItemStatus::IN_STOCK)->where('warehouse_id', $this->hq->id)->count())->toBe(4)
         ->and(StockScan::query()->where('action', ScanAction::DISPATCH_CANCELLED)->count())->toBe(4)
         ->and(StockCorrection::query()->sole())->type->toBe(StockCorrection::CANCEL_TRANSFER)->reason->toBe('Sent to the wrong branch');
 
     // It can be dispatched again, to the right branch.
-    $again = $this->service->dispatch($this->hq->id, $this->ntinda->id, [], boxIds: [$this->box->id]);
+    $again = $this->service->dispatch($this->hq->id, $this->ntinda->id, $this->ids);
     expect($again->status)->toBe(TransferStatus::IN_TRANSIT);
 });
 
@@ -122,16 +119,16 @@ it('undoes a delivery entered by mistake, straight after saving it', function ()
         ->call('undoLast')->assertSet('flash.type', 'success');
 
     expect(stockAt($this->product, $this->hq))->toBe(4)
-        ->and(StockBox::query()->count())->toBe(1)
         ->and(StockItem::query()->count())->toBe(4)
         ->and(StockCorrection::query()->sole())->type->toBe(StockCorrection::UNDO_DELIVERY)->user_id->toBe($this->super->id);
 });
 
 it('only offers undo while nothing has happened to the delivery', function () {
-    Livewire::test(Lookup::class)->set('code', $this->box->code)->assertSee('Undo this delivery entry');
+    $item = $this->items->first();
+    Livewire::test(Lookup::class)->set('code', $item->code)->assertSee('Undo this delivery entry');
 
-    $this->service->dispatch($this->hq->id, $this->kansanga->id, [$this->items->first()->id]);
+    $this->service->dispatch($this->hq->id, $this->kansanga->id, [$item->id]);
 
-    Livewire::test(Lookup::class)->set('code', $this->box->code)->assertDontSee('Undo this delivery entry');
-    expect(fn () => $this->service->undoDelivery($this->box->fresh(), 'test'))->toThrow(RuntimeException::class);
+    Livewire::test(Lookup::class)->set('code', $item->code)->assertDontSee('Undo this delivery entry');
+    expect(fn () => $this->service->undoDelivery($item->fresh(), 'test'))->toThrow(RuntimeException::class);
 });

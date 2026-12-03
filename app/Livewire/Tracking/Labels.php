@@ -25,14 +25,8 @@ class Labels extends Component
     #[Url]
     public string $warehouseId = '';
 
-    /** Units carry barcodes; boxes carry QR codes. */
+    /** Barcode by default; a QR if the printer or scanner prefers it. */
     public string $type = 'barcode';
-
-    #[Url]
-    public string $what = 'units';
-
-    #[Url]
-    public string $boxId = '';
 
     public function render()
     {
@@ -47,14 +41,7 @@ class Labels extends Component
             ->limit(200)
             ->get();
 
-        $boxes = Branches::scope(\App\Models\StockBox::query())
-            ->whereIn('status', [\App\Enums\BoxStatus::PACKED, \App\Enums\BoxStatus::OPENED])
-            ->when($this->warehouseId !== '', fn ($q) => $q->where('warehouse_id', $this->warehouseId))
-            ->latest('id')->limit(200)->get(['id', 'code', 'status']);
-
         return view('livewire.tracking.labels', [
-            'boxes' => $boxes,
-            'box' => $this->boxId !== '' ? Branches::scope(\App\Models\StockBox::query())->with('items.product:id,name', 'warehouse:id,name')->find($this->boxId) : null,
             'products' => Product::query()->orderBy('name')->get(['id', 'name']),
             'warehouses' => Branches::warehouses(),
             'items' => $items,

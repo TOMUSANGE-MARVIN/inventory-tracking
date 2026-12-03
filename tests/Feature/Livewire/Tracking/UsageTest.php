@@ -12,7 +12,7 @@ use App\Models\ProductWarehouse;
 use App\Models\StockScan;
 use App\Models\User;
 use App\Models\Warehouse;
-use App\Services\ProductBoxHistory;
+use App\Services\ProductHistory;
 use App\Services\StockTrackingService;
 use App\Services\TrackingReports;
 use Livewire\Livewire;
@@ -27,8 +27,8 @@ beforeEach(function () {
 
     $this->actingAs(User::factory()->create()->assignRole('admin'));
     $service = app(StockTrackingService::class);
-    [$this->box, $this->items] = $service->receiveBoxedDelivery($this->hq->id, [$this->product->id => 3]);
-    $service->receive($service->dispatch($this->hq->id, $this->kansanga->id, [], boxIds: [$this->box->id]), $this->items->pluck('id')->all(), scannedBoxIds: [$this->box->id]);
+    $this->items = $service->receiveArrival($this->product, $this->hq->id, 3);
+    $service->receive($service->dispatch($this->hq->id, $this->kansanga->id, $this->items->pluck('id')->all()), $this->items->pluck('id')->all());
 
     $this->worker = User::factory()->create(['name' => 'Aisha', 'station' => 'Hair chair 1'])->assignRole('worker');
     $this->worker->warehouses()->sync([$this->kansanga->id]);
@@ -115,7 +115,7 @@ it('keeps workers to client scans at their own branch', function () {
 
     // An item at another branch is refused.
     $this->actingAs(User::role('admin')->first());
-    [, $ntindaItems] = app(StockTrackingService::class)->receiveBoxedDelivery($this->ntinda->id, [$this->product->id => 1]);
+    $ntindaItems = app(StockTrackingService::class)->receiveArrival($this->product, $this->ntinda->id, 1);
     $this->actingAs($this->worker);
     Livewire::test(Station::class)->call('scanned', $ntindaItems->first()->code)->assertSet('flash.type', 'error');
 });
@@ -147,11 +147,10 @@ it('reports clients by branch, product, worker and per finished item', function 
         ->and($usage['byProduct']->first())->toMatchArray(['product' => 'Shampoo 5L', 'clients' => 4, 'per_unit' => 4.0, 'cost_per_client' => 15000.0])
         ->and($usage['byWorker']->first())->toMatchArray(['worker' => 'Aisha', 'station' => 'Hair chair 1', 'clients' => 4]);
 
-    // The box the item came in shows its usage too.
-    $history = new ProductBoxHistory((string) $this->product->id, today(), today());
-    $d = $history->details($history->boxes()->items())[$this->box->id];
+    // Product analytics shows the item's usage too.
+    $history = new ProductHistory((string) $this->product->id, today(), today());
+    $d = $history->details($history->units()->items())[$first->id];
     expect($d['clients_all'])->toBe(4)
-        ->and($d['units']->firstWhere('code', $first->code)['clients'])->toBe(4)
         ->and($d['events']->firstWhere('action', ScanAction::SERVED_CLIENT)['clients'])->toBe(4);
 
     $this->get(route('tracking.reports', ['tab' => 'usage']))->assertOk()->assertSee(['By worker & station', 'Hair chair 1']);

@@ -63,4 +63,4 @@ module scans ──► Postings ──► outbound_transactions ──(POST, eve
 - Missing-item outcomes.
 - Emergency purchases and supplier submissions.
 - Stock-take adjustments.
-- Removing boxes, and gram-based stock in the module's own screens.
+- Gram-based stock in the module's own screens (packs, base units, tracking modes).

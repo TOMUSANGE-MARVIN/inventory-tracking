@@ -23,7 +23,7 @@ class ItemAnalytics
     public function __construct(private StockItem $item)
     {
         $this->scans = $item->scans()
-            ->with('warehouse:id,name', 'user:id,name', 'transfer:id,reference,from_warehouse_id,to_warehouse_id', 'transfer.toWarehouse:id,name', 'box:id,code')
+            ->with('warehouse:id,name', 'user:id,name', 'transfer:id,reference,from_warehouse_id,to_warehouse_id', 'transfer.toWarehouse:id,name')
             ->orderBy('created_at')
             ->orderBy('id')
             ->get();
@@ -135,7 +135,6 @@ class ItemAnalytics
                     'location' => $first->warehouse?->name,
                     'to' => $first->action === ScanAction::DISPATCHED ? $first->transfer?->toWarehouse?->name : null,
                     'transfer' => $first->transfer,
-                    'box' => $first->box?->code,
                     'by' => $g->map(fn ($s) => $s->user?->name . ($s->station ? " ({$s->station})" : ''))->filter()->unique()->join(', '),
                     'customers' => $first->action === ScanAction::SERVED_CLIENT ? (int) $g->sum('quantity') : null,
                     'note' => $g->pluck('note')->filter()->unique()->join('; '),

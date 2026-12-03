@@ -7,7 +7,7 @@ namespace App\Livewire\Analytics;
 use App\Enums\SaleStatus;
 use App\Models\Product;
 use App\Models\SaleDetails;
-use App\Services\ProductBoxHistory;
+use App\Services\ProductHistory;
 use Illuminate\Support\Carbon;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
@@ -18,8 +18,8 @@ use Livewire\WithPagination;
 use Throwable;
 
 /**
- * One product over a period: the boxes it was recorded in, everything that
- * happened to each box, and its unit movements and sales.
+ * One product over a period: its units, everything that happened to each,
+ * and its sales.
  */
 #[Layout('layouts.app', ['plain' => true])]
 #[Title('Product analytics')]
@@ -38,10 +38,6 @@ class ProductAnalytics extends Component
 
     public string $search = '';
 
-    /** boxes | loose – which list is shown under the headline figures. */
-    #[Url]
-    public string $section = '';
-
     public function mount(): void
     {
         $this->from = $this->validDate($this->from) ?? today()->subDays(29)->toDateString();
@@ -55,12 +51,7 @@ class ProductAnalytics extends Component
     public function updated(string $property): void
     {
         if (in_array($property, ['productId', 'from', 'to'], true)) {
-            $this->resetPage('boxes');
-            $this->resetPage('loose');
-        }
-
-        if ($property === 'productId') {
-            $this->section = '';
+            $this->resetPage('units');
         }
     }
 
@@ -68,9 +59,7 @@ class ProductAnalytics extends Component
     {
         $this->productId = $productId;
         $this->search = '';
-        $this->section = '';
-        $this->resetPage('boxes');
-        $this->resetPage('loose');
+        $this->resetPage('units');
     }
 
     /** Quick ranges: this week, this month, last month, last 30 days, this year. */
@@ -86,7 +75,7 @@ class ProductAnalytics extends Component
 
         $this->from = $from->toDateString();
         $this->to = $to->toDateString();
-        $this->resetPage('boxes');
+        $this->resetPage('units');
     }
 
     private function validDate(string $value): ?string
@@ -142,25 +131,16 @@ class ProductAnalytics extends Component
     {
         [$from, $to] = $this->period();
         $product = $this->product;
-        $history = $product ? new ProductBoxHistory((string) $product->id, $from, $to) : null;
-        $boxes = $history?->boxes();
-        $loose = $history?->looseUnits();
-
-        // Show loose items straight away for products that never came in boxes.
-        $shown = in_array($this->section, ['boxes', 'loose'], true)
-            ? $this->section
-            : ($boxes && $boxes->total() === 0 && $loose->total() > 0 ? 'loose' : 'boxes');
+        $history = $product ? new ProductHistory((string) $product->id, $from, $to) : null;
+        $units = $history?->units();
 
         return view('livewire.analytics.product-analytics', [
-            'shown' => $shown,
-            'loose' => $loose,
-            'looseDetails' => $loose && $shown === 'loose' ? $history->looseDetails($loose->items()) : collect(),
+            'units' => $units,
+            'details' => $units ? $history->details($units->items()) : collect(),
             'product' => $product,
             'periodFrom' => $from,
             'periodTo' => $to,
             'summary' => $history?->summary(),
-            'boxes' => $boxes,
-            'details' => $boxes ? $history->details($boxes->items()) : collect(),
             'sales' => $product ? $this->sales($from, $to) : null,
         ]);
     }

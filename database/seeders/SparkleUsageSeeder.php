@@ -69,7 +69,7 @@ class SparkleUsageSeeder extends Seeder
                         continue;
                     }
                     $rows[] = [
-                        'product_id' => $open->product_id, 'stock_item_id' => $open->stock_item_id, 'box_id' => null,
+                        'product_id' => $open->product_id, 'stock_item_id' => $open->stock_item_id,
                         'warehouse_id' => $open->warehouse_id, 'transfer_id' => null, 'action' => ScanAction::SERVED_CLIENT->value,
                         'quantity' => 1, 'code' => $open->code, 'user_id' => $worker->id, 'station' => $worker->station,
                         'note' => 'demo', 'created_at' => $when, 'updated_at' => $when,

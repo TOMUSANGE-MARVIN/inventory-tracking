@@ -132,11 +132,11 @@
             </x-dash.card>
         </div>
 
-        <x-dash.card :title="__('Every missing unit')" :subtitle="__('Which unit, from which box and transfer, and who sent and received it')">
+        <x-dash.card :title="__('Every missing unit')" :subtitle="__('Which unit, from which transfer, and who sent and received it')">
             <div class="-mx-4 sm:-mx-5 overflow-x-auto">
                 <table class="w-full">
                     <thead class="border-y border-gray-100 dark:border-gray-800"><tr>
-                        @foreach ([__('Date'), __('Unit'), __('Product'), __('Box'), __('At'), __('Transfer'), __('Sent by'), __('Received by'), __('Cost')] as $h)
+                        @foreach ([__('Date'), __('Unit'), __('Product'), __('At'), __('Transfer'), __('Sent by'), __('Received by'), __('Cost')] as $h)
                             <th class="{{ $th }} {{ $loop->last ? 'text-right' : '' }}">{{ $h }}</th>
                         @endforeach
                     </tr></thead>
@@ -146,7 +146,6 @@
                                 <td class="{{ $td }} whitespace-nowrap">{{ $r['date']->format('d M Y') }}</td>
                                 <td class="{{ $td }}"><a href="{{ route('tracking.lookup', ['code' => $r['code']]) }}" wire:navigate class="font-mono whitespace-nowrap text-primary-600 hover:underline">{{ $r['code'] }}</a></td>
                                 <td class="{{ $td }}">{{ $r['product'] }}</td>
-                                <td class="{{ $td }} font-mono whitespace-nowrap text-xs">{{ $r['box'] ?? '—' }}</td>
                                 <td class="{{ $td }} whitespace-nowrap">{{ $r['location'] }}</td>
                                 <td class="{{ $td }}">@if ($r['transfer_id'])<a href="{{ route('tracking.receive', $r['transfer_id']) }}" wire:navigate class="font-mono whitespace-nowrap text-xs text-primary-600 hover:underline">{{ $r['transfer'] }}</a>@endif</td>
                                 <td class="{{ $td }}">{{ $r['dispatched_by'] }}</td>
@@ -536,7 +535,7 @@
             <div class="-mx-4 sm:-mx-5 -mt-4 sm:-mt-5 overflow-x-auto">
                 <table class="w-full">
                     <thead class="border-b border-gray-100 dark:border-gray-800"><tr>
-                        @foreach ([__('When'), __('Unit'), __('Product'), __('Box'), __('Action'), __('Location'), __('By'), __('Transfer')] as $h)
+                        @foreach ([__('When'), __('Unit'), __('Product'), __('Action'), __('Location'), __('By'), __('Transfer')] as $h)
                             <th class="{{ $th }}">{{ $h }}</th>
                         @endforeach
                     </tr></thead>
@@ -546,7 +545,6 @@
                                 <td class="{{ $td }} whitespace-nowrap">{{ $scan->created_at->format('d M Y H:i') }}</td>
                                 <td class="{{ $td }}"><a href="{{ route('tracking.lookup', ['code' => $scan->code]) }}" wire:navigate class="font-mono whitespace-nowrap text-primary-600 hover:underline">{{ $scan->code }}</a></td>
                                 <td class="{{ $td }}">{{ $scan->product?->name }}</td>
-                                <td class="{{ $td }} font-mono whitespace-nowrap text-xs">{{ $scan->box?->code ?? '—' }}</td>
                                 <td class="{{ $td }}"><span class="whitespace-nowrap px-2 py-0.5 rounded-full text-xs font-medium {{ $scan->action->color() }}">{{ $scan->action->label() }}</span></td>
                                 <td class="{{ $td }} whitespace-nowrap">{{ $scan->warehouse?->name }}</td>
                                 <td class="{{ $td }}">{{ $scan->user?->name }}</td>

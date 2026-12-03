@@ -134,15 +134,7 @@ class SparkleDemoSeeder extends Seeder
 
             // Opening stock at head office, one labelled item per unit, dated before the demo activity window.
             Carbon::setTestNow(now()->subDays(28)->setTime(9, 0));
-            if ($unit === 'drum') {
-                // Drums come unboxed, like jerrycans: a barcode each.
-                $tracking->receiveArrival(Product::query()->findOrFail($id), $headOffice->id, $qty, 'OPENING', 'Opening stock');
-            } else {
-                // Everything else arrives in sealed boxes of up to 10.
-                for ($left = $qty; $left > 0; $left -= 10) {
-                    $tracking->receiveBoxedDelivery($headOffice->id, [$id => min(10, $left)], 'OPENING', 'Opening stock');
-                }
-            }
+            $tracking->receiveArrival(Product::query()->findOrFail($id), $headOffice->id, $qty, 'OPENING', 'Opening stock');
             Carbon::setTestNow();
         }
     }

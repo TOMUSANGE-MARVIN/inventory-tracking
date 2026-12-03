@@ -27,7 +27,6 @@ class WarehouseFactory extends Factory
     public function definition(): array
     {
         return [
-            'id' => fake()->unique()->numberBetween(1, 1000),
             'name' => fake()->company() . ' Warehouse',
             'city' => fake()->city(),
             'phone' => fake()->phoneNumber(),

@@ -49,7 +49,6 @@ function arrive(int $qty): array
 {
     Livewire::test(Arrivals::class)
         ->set('warehouseId', test()->hq->id)
-        ->set('mode', 'loose')
         ->set('productId', test()->product->id)
         ->call('addLine')
         ->call('setLine', test()->product->id, $qty)
@@ -245,7 +244,7 @@ it('renders every tracking page', function (string $route, string $text) {
 })->with([
     ['dashboard', 'Units by location'],
     ['tracking.overview', 'Stock by location'],
-    ['tracking.arrivals', 'Boxed delivery'],
+    ['tracking.arrivals', 'Quantity = number of items'],
     ['tracking.transfers', 'New dispatch'],
     ['tracking.dispatch', 'Scan barcode / QR code'],
     ['tracking.station', 'Open (put into use)'],

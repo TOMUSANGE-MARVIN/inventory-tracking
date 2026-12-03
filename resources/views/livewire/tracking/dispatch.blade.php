@@ -29,26 +29,10 @@
             </div>
 
             <div class="panel p-4 space-y-3">
-                @php($totalUnits = array_sum(array_column($boxes, 'units')) + count($items))
                 <h3 class="font-semibold text-gray-900 dark:text-white">{{ __('To dispatch') }}
-                    <span class="text-sm font-normal text-gray-500">({{ count($boxes) }} {{ __('boxes') }} · {{ $totalUnits }} {{ __('units') }})</span></h3>
+                    <span class="text-sm font-normal text-gray-500">({{ count($items) }} {{ __('units') }})</span></h3>
 
-                {{-- Whole boxes --}}
-                @foreach ($boxes as $id => $box)
-                    <div wire:key="box-{{ $id }}" class="flex items-start gap-3 rounded-xl border border-gray-200 dark:border-gray-800 p-3">
-                        <span class="w-9 h-9 shrink-0 rounded-lg grid place-items-center bg-primary-50 dark:bg-primary-900/30 text-primary-600"><i class="fas fa-box"></i></span>
-                        <span class="flex-1 min-w-0">
-                            <span class="flex items-center justify-between gap-2">
-                                <span class="font-mono text-sm font-semibold text-gray-900 dark:text-white">{{ $box['code'] }}</span>
-                                <span class="text-xs font-medium text-gray-600 dark:text-gray-300">{{ $box['units'] }} {{ __('units') }}</span>
-                            </span>
-                            <span class="block text-xs text-gray-500 line-clamp-2">{{ $box['summary'] }}</span>
-                        </span>
-                        <button type="button" wire:click="removeBox({{ $id }})" class="text-gray-400 hover:text-red-600" title="{{ __('Remove') }}"><i class="fas fa-times"></i></button>
-                    </div>
-                @endforeach
-
-                {{-- Loose units --}}
+                {{-- Units, grouped by product --}}
                 @foreach ($grouped as $product => $group)
                     <div wire:key="grp-{{ md5($product) }}" class="rounded-xl border border-dashed border-gray-200 dark:border-gray-800 p-3">
                         <div class="flex justify-between text-sm font-medium text-gray-900 dark:text-white">
@@ -65,14 +49,14 @@
                     </div>
                 @endforeach
 
-                @if (empty($boxes) && empty($items))
-                    <p class="py-6 text-center text-sm text-gray-500">{{ __('Scan a box QR to send the whole box, or a unit barcode to send it on its own.') }}</p>
+                @if (empty($items))
+                    <p class="py-6 text-center text-sm text-gray-500">{{ __('Scan the barcode on each unit you are sending.') }}</p>
                 @endif
 
                 <textarea wire:model="note" rows="2" placeholder="{{ __('Note (optional)') }}" class="w-full form-field"></textarea>
 
                 <button type="button" wire:click="dispatchTransfer" wire:loading.attr="disabled"
-                    @disabled((empty($items) && empty($boxes)) || ! $toWarehouseId)
+                    @disabled(empty($items) || ! $toWarehouseId)
                     class="btn-primary w-full">
                     <i class="fas fa-truck"></i>{{ __('Dispatch – mark as in transit') }}
                 </button>

@@ -4,9 +4,7 @@ declare(strict_types=1);
 
 namespace App\Livewire\Tracking;
 
-use App\Enums\ScanAction;
 use App\Enums\TransferStatus;
-use App\Models\StockScan;
 use App\Models\Transfer;
 use App\Services\StockTrackingService;
 use App\Support\Branches;
@@ -24,9 +22,6 @@ class Receive extends Component
 
     /** @var array<int> ids of items scanned in so far */
     public array $scannedIds = [];
-
-    /** @var array<string> codes of boxes scanned on arrival */
-    public array $scannedBoxes = [];
 
     public string $note = '';
 
@@ -55,33 +50,7 @@ class Receive extends Component
 
         $code = strtoupper(trim($code));
 
-        $boxUnits = $this->boxUnits();
-
-        // A box QR confirms the box arrived; the units inside are then scanned one by one.
-        if (str_starts_with($code, 'BX-')) {
-            if (! isset($boxUnits[$code])) {
-                $this->flash = ['type' => 'error', 'message' => __('Box :code is not on this transfer – keep it aside and tell head office.', ['code' => $code])];
-
-                return;
-            }
-
-            if (! in_array($code, $this->scannedBoxes, true)) {
-                $this->scannedBoxes[] = $code;
-            }
-
-            $this->flash = ['type' => 'success', 'message' => __('Box :code arrived. Now open it and scan the :n units inside.', ['code' => $code, 'n' => count($boxUnits[$code])])];
-
-            return;
-        }
-
         $item = $this->transfer->items()->where('code', $code)->first();
-
-        $boxCode = $item ? collect($boxUnits)->search(fn ($ids) => in_array($item->id, $ids, true)) : false;
-        if ($item && $boxCode !== false && ! in_array($boxCode, $this->scannedBoxes, true)) {
-            $this->flash = ['type' => 'error', 'message' => __(':code travelled in box :box. Scan the box first.', ['code' => $item->code, 'box' => $boxCode])];
-
-            return;
-        }
 
         if (! $item) {
             $this->flash = ['type' => 'error', 'message' => __(':code is not on this transfer – keep it aside and tell head office.', ['code' => $code])];
@@ -99,26 +68,12 @@ class Receive extends Component
         $this->flash = ['type' => 'success', 'message' => __(':code received', ['code' => $item->code])];
     }
 
-    /** @return array<string, array<int>> unit ids per box code, as packed at dispatch */
-    private function boxUnits(): array
-    {
-        return StockScan::query()
-            ->join('stock_boxes', 'stock_boxes.id', '=', 'stock_scans.box_id')
-            ->where('stock_scans.transfer_id', $this->transfer->id)
-            ->where('stock_scans.action', ScanAction::DISPATCHED)
-            ->get(['stock_boxes.code', 'stock_scans.stock_item_id'])
-            ->groupBy('code')
-            ->map(fn ($rows) => $rows->pluck('stock_item_id')->map(fn ($id) => (int) $id)->all())
-            ->all();
-    }
-
     public function confirm(StockTrackingService $service): void
     {
         abort_unless(Branches::canReceiveAt($this->transfer->to_warehouse_id), 403, __('Only the receiving branch can confirm this delivery.'));
 
         try {
-            $boxIds = \App\Models\StockBox::query()->whereIn('code', $this->scannedBoxes)->pluck('id')->map(fn ($id) => (int) $id)->all();
-            $service->receive($this->transfer, $this->scannedIds, $this->note ?: null, $boxIds);
+            $service->receive($this->transfer, $this->scannedIds, $this->note ?: null);
         } catch (Throwable $throwable) {
             $this->flash = ['type' => 'error', 'message' => $throwable->getMessage()];
 
@@ -163,12 +118,9 @@ class Receive extends Component
         $this->transfer->loadMissing('fromWarehouse', 'toWarehouse', 'dispatcher', 'receiver');
 
         $units = $this->transfer->items()->with('product:id,name')->orderBy('stock_items.id')->get();
-        $boxUnits = $this->boxUnits();
-        $inBoxes = collect($boxUnits)->flatten()->all();
 
         return view('livewire.tracking.receive', [
-            'boxes' => collect($boxUnits)->map(fn ($ids) => $units->whereIn('id', $ids)),
-            'groups' => $units->whereNotIn('id', $inBoxes)->groupBy('product.name'),
+            'groups' => $units->groupBy('product.name'),
             // Only the receiving branch scans a transfer in.
             'open' => $this->transfer->status === TransferStatus::IN_TRANSIT && Branches::canReceiveAt($this->transfer->to_warehouse_id),
             'awaitingBranch' => $this->transfer->status === TransferStatus::IN_TRANSIT && ! Branches::canReceiveAt($this->transfer->to_warehouse_id),

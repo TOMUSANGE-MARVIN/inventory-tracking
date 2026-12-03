@@ -26,10 +26,10 @@ beforeEach(function () {
     $this->product = Product::factory()->create(['code' => '6001067004516', 'category_id' => Category::factory()->create()->id, 'cost' => 10000, 'price' => 15000]);
     ProductWarehouse::query()->where('product_id', $this->product->id)->delete();
 
-    // A box of 4 arrives; 3 go to Kansanga (1 goes missing), 1 stays at Head Office.
+    // 4 units arrive; 3 go to Kansanga (1 goes missing), 1 stays at Head Office.
     $this->actingAs($this->super);
     $service = app(StockTrackingService::class);
-    [$box, $items] = $service->receiveBoxedDelivery($this->hq->id, [$this->product->id => 4]);
+    $items = $service->receiveArrival($this->product, $this->hq->id, 4);
     $toKansanga = $service->dispatch($this->hq->id, $this->kansanga->id, $items->take(3)->pluck('id')->all());
     $service->receive($toKansanga, $items->take(2)->pluck('id')->all());
 });

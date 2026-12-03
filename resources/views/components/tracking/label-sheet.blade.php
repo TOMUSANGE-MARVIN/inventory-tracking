@@ -1,6 +1,6 @@
 @props(['items', 'type' => 'barcode', 'standalone' => true])
 
-{{-- One label per unit: a barcode by default (QR is used for boxes). --}}
+{{-- One label per unit: a barcode by default, or a QR code. --}}
 <div @class(['grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3', 'print-area' => $standalone])>
     @foreach ($items as $item)
         <div wire:key="label-{{ $item->id }}" class="border border-dashed border-gray-300 rounded p-2 flex flex-col items-center text-center break-inside-avoid bg-white">

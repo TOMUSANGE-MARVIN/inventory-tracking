@@ -38,66 +38,14 @@
                         </div>
                     </div>
 
-                    @if ($item->box_id)
-                        <a href="{{ route('tracking.lookup', ['code' => $item->box?->code]) }}" wire:navigate class="mt-3 inline-flex items-center gap-2 text-sm text-primary-600 hover:underline">
-                            <i class="fas fa-box"></i>{{ __('Inside box :code', ['code' => $item->box?->code]) }}
-                        </a>
-                    @endif
-
                     @php $sum = $analytics->summary(); @endphp
                     <div class="mt-3 grid grid-cols-2 gap-2 text-sm">
                         <div class="rounded-lg border border-gray-200 dark:border-gray-800 p-3"><div class="text-xs text-gray-500">{{ __('Customers served') }}</div><div class="text-lg font-bold text-gray-900 dark:text-white">{{ number_format($sum['customers']) }}</div></div>
                         <div class="rounded-lg border border-gray-200 dark:border-gray-800 p-3"><div class="text-xs text-gray-500">{{ __('Refills') }}</div><div class="text-lg font-bold text-gray-900 dark:text-white">{{ $item->product?->is_refillable ? $sum['refills'] : __('Not refillable') }}</div></div>
                     </div>
                     <a href="#item-analytics" class="mt-3 inline-flex items-center gap-1.5 text-sm text-primary-600 hover:underline"><i class="fas fa-chart-bar"></i>{{ __('See the item\'s analytics below') }}</a>
-                @elseif ($box)
-                    <div class="flex items-start justify-between gap-3">
-                        <div>
-                            <div class="flex items-center gap-2 font-mono text-lg font-semibold text-gray-900 dark:text-gray-100"><i class="fas fa-box text-primary-600"></i>{{ $box->code }}</div>
-                            <div class="text-gray-700 dark:text-gray-300 text-sm">{{ $box->items->count() }} {{ __('units inside') }}</div>
-                        </div>
-                        <span class="whitespace-nowrap px-2 py-0.5 rounded-full text-xs font-medium {{ $box->status->color() }}">{{ $box->status->label() }}</span>
-                    </div>
-
-                    <div class="mt-4 rounded-lg bg-gray-50 dark:bg-gray-900 p-4 flex items-center gap-3">
-                        <i class="fas fa-map-marker-alt text-2xl text-primary-600"></i>
-                        <div>
-                            <div class="text-xs uppercase tracking-wide text-gray-500">{{ __('Currently') }}</div>
-                            <div class="text-xl font-bold text-gray-900 dark:text-gray-100">{{ $box->whereabouts() ?: '—' }}</div>
-                        </div>
-                    </div>
-
-                    <h4 class="mt-5 mb-2 font-semibold text-gray-900 dark:text-gray-100">{{ __('Inside the box') }}</h4>
-                    <div class="flex flex-wrap gap-1">
-                        @forelse ($box->items as $unit)
-                            <a href="{{ route('tracking.lookup', ['code' => $unit->code]) }}" wire:navigate title="{{ $unit->product?->name }} · {{ $unit->status->label() }}"
-                                class="px-2 py-0.5 rounded text-xs font-mono {{ $unit->status->color() }}">{{ $unit->code }}</a>
-                        @empty
-                            <span class="text-sm text-gray-500">{{ __('Empty – every unit has been taken out.') }}</span>
-                        @endforelse
-                    </div>
-                    @if ($box->items->isNotEmpty())
-                        <p class="mt-1 text-xs text-gray-500">{{ $box->summary() }}</p>
-                    @endif
-
-                    <h4 class="mt-5 mb-2 font-semibold text-gray-900 dark:text-gray-100">{{ __('History') }}</h4>
-                    <ol class="relative border-l border-gray-200 dark:border-gray-700 ml-2 space-y-3">
-                        @foreach ($history as $scan)
-                            <li wire:key="bh-{{ $scan->id }}" class="relative ml-5">
-                                <span class="absolute -left-[1.6rem] top-1.5 h-3 w-3 rounded-full bg-primary-600 ring-4 ring-white dark:ring-gray-900"></span>
-                                <div class="flex flex-wrap items-center gap-2 text-sm">
-                                    <span class="whitespace-nowrap px-2 py-0.5 rounded-full text-xs font-medium {{ $scan->action->color() }}">{{ $scan->action->label() }}</span>
-                                    <span class="text-gray-900 dark:text-gray-100">{{ $scan->warehouse?->name }}</span>
-                                    @if ($scan->transfer)
-                                        <a href="{{ route('tracking.receive', $scan->transfer_id) }}" wire:navigate class="font-mono text-xs text-primary-600 hover:underline">{{ $scan->transfer->reference }}</a>
-                                    @endif
-                                </div>
-                                <div class="text-xs text-gray-500">{{ $scan->created_at->format('d M Y H:i') }} · {{ $scan->user?->name }}</div>
-                            </li>
-                        @endforeach
-                    </ol>
                 @else
-                    <p class="py-10 text-center text-gray-500">{{ __('Scan an item barcode or a box QR to see where it is and everywhere it has been.') }}</p>
+                    <p class="py-10 text-center text-gray-500">{{ __('Scan an item barcode to see where it is and everywhere it has been.') }}</p>
                 @endif
                 @if ($canUndo)
                     <div x-data="{ open: false }" class="mt-4 border-t border-gray-100 dark:border-gray-800 pt-3">
@@ -241,7 +189,6 @@
                                     @if ($h['transfer'])
                                         <a href="{{ route('tracking.receive', $h['transfer']->id) }}" wire:navigate class="font-mono text-xs text-primary-600 hover:underline">{{ $h['transfer']->reference }}</a>
                                     @endif
-                                    @if ($h['box'])<span class="font-mono text-xs text-gray-500">{{ $h['box'] }}</span>@endif
                                 </div>
                                 <div class="text-xs text-gray-500">{{ $h['at']->format('d M Y H:i') }}@if ($h['by']) · {{ $h['by'] }}@endif{{ $h['note'] ? ' · ' . $h['note'] : '' }}</div>
                             </li>
