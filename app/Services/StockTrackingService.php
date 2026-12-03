@@ -17,7 +17,7 @@ use App\Models\StockScan;
 use App\Models\Transfer;
 use App\Models\TransferDetails;
 use App\Models\Warehouse;
-use App\Services\Integration\Outbox;
+use App\Services\ExistingSystem\Postings;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -35,7 +35,11 @@ class StockTrackingService
     /** Resolve a scanned product barcode/QR (the manufacturer or catalogue code). */
     public function findProduct(string $code): ?Product
     {
-        return Product::query()->where('code', trim($code))->first();
+        $code = trim($code);
+
+        // The product's own code, or a manufacturer barcode the existing system lists for it.
+        return Product::query()->where('code', $code)->first()
+            ?? Product::query()->whereHas('barcodes', fn ($q) => $q->where('barcode', $code))->first();
     }
 
     /** Resolve a scanned item label. */
@@ -223,7 +227,7 @@ class StockTrackingService
                 $box->update(['status' => BoxStatus::IN_TRANSIT, 'warehouse_id' => null, 'transfer_id' => $transfer->id]);
             }
 
-            $this->outbox()->transferDispatched($transfer, $items, $emptyIds);
+            $this->postings()->transferDispatched($transfer, $items, $emptyIds);
 
             return $transfer;
         });
@@ -300,7 +304,7 @@ class StockTrackingService
                 'note' => trim(($transfer->note ?? '') . "\n" . ($note ?? '')) ?: null,
             ]);
 
-            $this->outbox()->transferReceived($transfer, $received, $missing, $empties);
+            $this->postings()->transferReceived($transfer, $received, $missing, $empties);
 
             return $transfer;
         });
@@ -340,7 +344,7 @@ class StockTrackingService
             $this->log($item, $item->warehouse_id, $action, null, $note);
 
             if (in_array($action, [ScanAction::DISPOSED, ScanAction::RETURNED_FOR_REFILL], true)) {
-                $this->outbox()->itemFinished($item, $action);
+                $this->postings()->itemFinished($item, $action);
             }
 
             if ($item->box_id) {
@@ -403,7 +407,7 @@ class StockTrackingService
             $this->addStock($item->product_id, $item->warehouse_id, 1);
             Product::query()->whereKey($item->product_id)->increment('quantity');
             $this->log($item, $item->warehouse_id, ScanAction::REFILLED, null, $note);
-            $this->outbox()->itemRefilled($item);
+            $this->postings()->itemRefilled($item);
 
             return $item;
         });
@@ -575,16 +579,16 @@ class StockTrackingService
                 'details' => ['to' => $transfer->toWarehouse?->name, 'units' => $items->pluck('code')->all()],
             ]);
 
-            $this->outbox()->transferCancelled($transfer, trim($reason));
+            $this->postings()->transferCancelled($transfer, trim($reason));
 
             return $transfer;
         });
     }
 
-    /** Updates for the existing system (see App\Services\Integration\Outbox). */
-    private function outbox(): Outbox
+    /** Postings to the existing system (see App\Services\ExistingSystem\Postings). */
+    private function postings(): Postings
     {
-        return app(Outbox::class);
+        return app(Postings::class);
     }
 
     public function headOffice(): ?Warehouse

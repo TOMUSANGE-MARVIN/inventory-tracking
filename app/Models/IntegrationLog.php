@@ -6,10 +6,10 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 
-/** One call to the integration API. */
+/** One call to the existing system's API, with its correlation id. */
 class IntegrationLog extends Model
 {
     public const UPDATED_AT = null;
 
-    protected $fillable = ['method', 'path', 'status', 'records', 'error', 'duration_ms', 'ip'];
+    protected $fillable = ['method', 'path', 'status', 'records', 'error', 'duration_ms', 'ip', 'correlation_id'];
 }

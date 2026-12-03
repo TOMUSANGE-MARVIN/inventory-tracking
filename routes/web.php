@@ -163,6 +163,9 @@ Route::group(['prefix' => 'admin', 'middleware' => ['auth', 'auth.session', 'wor
     // Super admin only: who can sign in, their role and branch.
     Route::livewire('/team', App\Livewire\Team\Index::class)->name('team.index');
 
+    // Super admin only: the link to the existing system (copied records, postings sent).
+    Route::livewire('/integration', App\Livewire\Integration\Status::class)->name('integration.status');
+
     // POS
     Route::livewire('/pos', PosIndex::class)->name('pos.index');
 

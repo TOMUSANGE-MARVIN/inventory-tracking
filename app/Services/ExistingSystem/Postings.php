@@ -1,0 +1,202 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\ExistingSystem;
+
+use App\Enums\ScanAction;
+use App\Models\OutboundTransaction;
+use App\Models\Product;
+use App\Models\StockItem;
+use App\Models\StockScan;
+use App\Models\Transfer;
+use App\Models\TransferRequest;
+use App\Models\Warehouse;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
+
+/**
+ * Queues what happened in the module as postings to the existing system's
+ * API (sent by OutboundSender). Called inside the same database transaction
+ * as the change, so a posting is queued if and only if the change was saved.
+ *
+ * PROVISIONAL payloads: their workbook names the endpoints, natural keys and
+ * rules, but not every request field. Field names here follow their Field
+ * Mapping sheet and are to be checked against their final specification.
+ */
+class Postings
+{
+    public const TRANSFER_DISPATCH = 'transfer_dispatch';
+
+    public const TRANSFER_RECEIPT = 'transfer_receipt';
+
+    public const DISPATCH_CANCELLATION = 'dispatch_cancellation';
+
+    public const ITEM_DISPOSAL = 'item_disposal';
+
+    public const REFILL = 'refill';
+
+    /**
+     * @param Collection<int, StockItem> $items
+     * @param array<int>                 $emptyIds items travelling as empty containers (for refill), not stock
+     */
+    public function transferDispatched(Transfer $transfer, Collection $items, array $emptyIds): void
+    {
+        $isEmpty = fn (StockItem $i) => in_array($i->id, $emptyIds, true);
+        $request = $transfer->transferRequest;
+        $requestLines = $request?->lines()->get()->keyBy('product_id');
+
+        $this->queue(self::TRANSFER_DISPATCH, $transfer->id, '/v1/transfer-dispatches', [
+            'module_dispatch_id' => $transfer->id,
+            'module_reference' => $transfer->reference,
+            'transfer_number' => $request?->kind === TransferRequest::TRANSFER ? $request->external_id : null,
+            'requisition_number' => $request?->kind === TransferRequest::REQUISITION ? $request->external_id : null,
+            'from_location' => Locations::forPosting($transfer->fromWarehouse),
+            'to_branch_id' => Locations::forPosting($transfer->toWarehouse),
+            'dispatched_at' => $transfer->dispatched_at?->toIso8601String(),
+            'actor_user_id' => $this->actor(),
+            'lines' => $this->lines($items->reject($isEmpty), fn ($productId) => [
+                'line_id' => $requestLines?->get($productId)?->external_id,
+            ]),
+            // Empty refillable containers travelling for refill: not stock, listed for traceability.
+            'empty_containers' => $this->lines($items->filter($isEmpty)),
+        ]);
+    }
+
+    /**
+     * @param Collection<int, StockItem> $received
+     * @param Collection<int, StockItem> $missing
+     * @param array<int>                 $emptyIds
+     */
+    public function transferReceived(Transfer $transfer, Collection $received, Collection $missing, array $emptyIds): void
+    {
+        $isEmpty = fn (StockItem $i) => in_array($i->id, $emptyIds, true);
+
+        $this->queue(self::TRANSFER_RECEIPT, $transfer->id, '/v1/transfer-receipts', [
+            'module_receipt_id' => $transfer->id,
+            'module_dispatch_id' => $transfer->id,
+            'to_branch_id' => Locations::forPosting($transfer->toWarehouse),
+            'received_at' => $transfer->received_at?->toIso8601String(),
+            'actor_user_id' => $this->actor(),
+            'lines' => $this->lines($received->reject($isEmpty)),
+            'missing' => $this->lines($missing->reject($isEmpty)),
+            'empty_containers' => $this->lines($received->filter($isEmpty)),
+            'missing_empty_containers' => $this->lines($missing->filter($isEmpty)),
+        ], dependsOn: $this->dispatchOf($transfer));
+    }
+
+    public function transferCancelled(Transfer $transfer, string $reason): void
+    {
+        $this->queue(self::DISPATCH_CANCELLATION, $transfer->id, '/v1/transfer-dispatches/{dispatch_reference}/cancellation', [
+            'module_dispatch_id' => $transfer->id,
+            'reason' => $reason,
+            'cancelled_at' => now()->toIso8601String(),
+            'actor_user_id' => $this->actor(),
+        ], dependsOn: $this->dispatchOf($transfer));
+    }
+
+    /** An item in use was used to completion: thrown away, or emptied to wait for a refill. */
+    public function itemFinished(StockItem $item, ScanAction $action): void
+    {
+        $cycle = $item->refill_count + 1; // the first fill is cycle 1, each refill starts a new one
+
+        $this->queue(self::ITEM_DISPOSAL, "{$item->code}:{$cycle}", '/v1/item-disposals', [
+            'item_barcode' => $item->code,
+            'lifecycle_cycle_no' => $cycle,
+            'product_id' => $this->productExternalId($item->product_id),
+            'location' => Locations::forPosting(Warehouse::query()->find($item->warehouse_id)),
+            'outcome' => $action === ScanAction::DISPOSED ? 'FINISHED_DISPOSED' : 'FINISHED_NEEDS_REFILL',
+            'initial_quantity_base' => $this->decimal($item->product?->grams_per_unit),
+            'customers_served' => $this->customersSinceLastFill($item),
+            'finished_at' => now()->toIso8601String(),
+            'actor_user_id' => $this->actor(),
+        ]);
+    }
+
+    public function itemRefilled(StockItem $item): void
+    {
+        $this->queue(self::REFILL, "{$item->code}:{$item->refill_count}", '/v1/refills', [
+            'item_barcode' => $item->code,
+            'refill_no' => $item->refill_count,
+            'product_id' => $this->productExternalId($item->product_id),
+            'location' => Locations::forPosting(Warehouse::query()->find($item->warehouse_id)),
+            'quantity_base' => $this->decimal($item->product?->grams_per_unit),
+            'refilled_at' => now()->toIso8601String(),
+            'actor_user_id' => $this->actor(),
+        ]);
+    }
+
+    // ---------------------------------------------------------------- Helpers
+
+    /** Queue a posting once: the same (type, natural key) is never queued twice. */
+    private function queue(string $type, string $naturalKey, string $path, array $payload, ?OutboundTransaction $dependsOn = null): OutboundTransaction
+    {
+        return OutboundTransaction::query()->firstOrCreate(
+            ['type' => $type, 'natural_key' => $naturalKey],
+            [
+                'idempotency_key' => (string) Str::uuid(),
+                'path' => $path,
+                'payload' => $payload,
+                'depends_on_id' => $dependsOn?->id,
+                'next_attempt_at' => now(),
+            ],
+        );
+    }
+
+    private function dispatchOf(Transfer $transfer): ?OutboundTransaction
+    {
+        return OutboundTransaction::query()->where('type', self::TRANSFER_DISPATCH)->where('natural_key', $transfer->id)->first();
+    }
+
+    /**
+     * One line per product: units (packs), the same in base units, and which barcodes.
+     *
+     * @param (callable(string): array)|null $extra more fields per product line
+     */
+    private function lines(Collection $items, ?callable $extra = null): array
+    {
+        return $items->groupBy('product_id')->map(function (Collection $group, $productId) use ($extra) {
+            $product = Product::withTrashed()->find($productId, ['id', 'external_id', 'grams_per_unit']);
+            $packs = $group->count();
+
+            return [
+                'product_id' => $product?->external_id === null ? null : (ctype_digit($product->external_id) ? (int) $product->external_id : $product->external_id),
+                'quantity_packs' => $packs,
+                'quantity_base' => $product?->grams_per_unit === null ? null : $this->decimal($packs * (float) $product->grams_per_unit),
+                'item_barcodes' => $group->pluck('code')->sort()->values()->all(),
+            ] + ($extra ? $extra($productId) : []);
+        })->values()->all();
+    }
+
+    private function productExternalId(string $productId): int|string|null
+    {
+        $id = Product::withTrashed()->whereKey($productId)->value('external_id');
+
+        return $id !== null && ctype_digit((string) $id) ? (int) $id : $id;
+    }
+
+    /** Customers served since the item was last filled (on arrival, or at its latest refill). */
+    private function customersSinceLastFill(StockItem $item): int
+    {
+        $lastRefill = StockScan::query()->where('stock_item_id', $item->id)->where('action', ScanAction::REFILLED)->max('id');
+
+        return (int) StockScan::query()
+            ->where('stock_item_id', $item->id)
+            ->where('action', ScanAction::SERVED_CLIENT)
+            ->when($lastRefill, fn ($q) => $q->where('id', '>', $lastRefill))
+            ->sum('quantity');
+    }
+
+    private function actor(): int|string|null
+    {
+        $id = auth()->user()?->external_id;
+
+        return $id !== null && ctype_digit((string) $id) ? (int) $id : $id;
+    }
+
+    /** Their API carries quantities as decimal strings (3 dp). */
+    private function decimal(float|int|string|null $value): ?string
+    {
+        return $value === null ? null : number_format((float) $value, 3, '.', '');
+    }
+}

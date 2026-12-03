@@ -11,7 +11,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /** A requisition or transfer raised in the existing system; dispatch scans are matched to it. */
 class TransferRequest extends Model
 {
-    protected $fillable = ['external_id', 'reference', 'from_warehouse_id', 'to_warehouse_id', 'status', 'requested_at'];
+    protected $fillable = ['external_id', 'reference', 'from_warehouse_id', 'to_warehouse_id', 'status', 'requested_at', 'kind'];
+
+    public const REQUISITION = 'requisition';
+
+    public const TRANSFER = 'transfer';
 
     protected function casts(): array
     {

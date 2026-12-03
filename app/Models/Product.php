@@ -151,6 +151,11 @@ class Product extends Model
         'is_refillable',
         'external_id',
         'grams_per_unit',
+        'base_uom',
+        'tracking_mode',
+        'reorder_level',
+        'expected_heads_per_pack',
+        'reference_price',
         'status',
         'tax_amount',
         'tax_type',
@@ -190,6 +195,18 @@ class Product extends Model
     /**
      * @return BelongsTo<Category, $this>
      */
+    /** Pack sizes from the existing system (net quantity in base units). */
+    public function packs(): HasMany
+    {
+        return $this->hasMany(ProductPack::class);
+    }
+
+    /** Manufacturer (general) barcodes: the same on every unit of the product. */
+    public function barcodes(): HasMany
+    {
+        return $this->hasMany(ProductBarcode::class);
+    }
+
     public function category(): BelongsTo
     {
         return $this->belongsTo(Category::class, 'category_id', 'id');

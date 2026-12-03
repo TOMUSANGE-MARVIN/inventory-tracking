@@ -132,10 +132,13 @@
     @endcan
 
     @can('setting_access')
-        <x-sidebar.dropdown title="{{ __('Settings') }}" :active="request()->routeIs(['settings.*', 'currencies.*', 'notifications.manager'])" :icon="$i('cog')">
+        <x-sidebar.dropdown title="{{ __('Settings') }}" :active="request()->routeIs(['settings.*', 'currencies.*', 'notifications.manager', 'integration.status'])" :icon="$i('cog')">
             <x-sidebar.sublink title="{{ __('General') }}" href="{{ route('settings.index') }}" :active="request()->routeIs('settings.index')" />
             <x-sidebar.sublink title="{{ __('Currencies') }}" href="{{ route('currencies.index') }}" :active="request()->routeIs('currencies.index')" />
             <x-sidebar.sublink title="{{ __('Notifications') }}" href="{{ route('notifications.manager') }}" :active="request()->routeIs('notifications.manager')" />
+            @role('admin')
+                <x-sidebar.sublink title="{{ __('Existing system link') }}" href="{{ route('integration.status') }}" :active="request()->routeIs('integration.status')" />
+            @endrole
         </x-sidebar.dropdown>
     @endcan
 </x-perfect-scrollbar>

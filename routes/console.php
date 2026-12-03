@@ -27,3 +27,9 @@ use Illuminate\Support\Facades\Schedule;
 //     Schedule::command('backup:monitor')->monthlyOn(1, '17:00');
 //     Schedule::command(BackupCommand::class)->monthlyOn(1, '17:00');
 // }
+
+// The existing system: copy its reference data, and send it the module's postings.
+if (config('existing_system.enabled')) {
+    Schedule::command('existing-system:sync')->everyFiveMinutes()->withoutOverlapping();
+    Schedule::command('existing-system:send')->everyMinute()->withoutOverlapping();
+}

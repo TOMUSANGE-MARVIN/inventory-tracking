@@ -80,9 +80,15 @@ class Supplier extends Model
      */
     protected $fillable = [
         'id', 'name', 'email', 'phone', 'address', 'city', 'country', 'tax_number',
+        'status', 'external_id', 'is_emergency_supplier', 'payable_gl_code',
     ];
 
-    /** @return \Illuminate\Database\Eloquent\Relations\HasOne<\App\Models\Purchase, $this> */
+    protected function casts(): array
+    {
+        return ['is_emergency_supplier' => 'boolean'];
+    }
+
+    /** @return HasOne<Purchase, $this> */
     public function purchases(): HasOne
     {
         return $this->hasOne(Purchase::class);
@@ -90,7 +96,7 @@ class Supplier extends Model
 
     protected function scopeSearchByName(mixed $query, mixed $name)
     {
-        return $query->when(filled($name), fn($query) => $query->where('name', 'like', '%' . $name . '%'));
+        return $query->when(filled($name), fn ($query) => $query->where('name', 'like', '%' . $name . '%'));
     }
 
     private function supplierSum(mixed $column, mixed $model)

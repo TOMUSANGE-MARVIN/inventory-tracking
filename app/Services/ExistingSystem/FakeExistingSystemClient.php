@@ -1,0 +1,97 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\ExistingSystem;
+
+/**
+ * Stands in for the existing system until its API is available: serves the
+ * sample data in database/fixtures/existing-system.json with the same shape
+ * and paging as their API, and accepts postings the way their API would.
+ */
+class FakeExistingSystemClient implements ExistingSystemClient
+{
+    /** @var array<string, array<int, array<string, mixed>>> */
+    private array $data;
+
+    /** @var array<int, array{path: string, payload: array<string, mixed>, idempotency_key: string}> */
+    public array $posted = [];
+
+    /** @var array<string, PostResult> answers already given, by Idempotency-Key */
+    private array $answers = [];
+
+    /** @var array<int, PostResult|ExistingSystemException> answers to give to the next postings, in order */
+    private array $queued = [];
+
+    private int $sequence = 0;
+
+    public function __construct(?string $fixture = null)
+    {
+        $fixture ??= database_path('fixtures/existing-system.json');
+        $this->data = json_decode((string) file_get_contents($fixture), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    public function list(string $resource, array $query = [], ?string $cursor = null): Page
+    {
+        if (! array_key_exists($resource, $this->data) || str_starts_with($resource, '_')) {
+            throw new ExistingSystemException("HTTP 404 NOT_FOUND: no such collection {$resource}.", 404);
+        }
+
+        $limit = max(1, min(200, (int) ($query['limit'] ?? 50)));
+        $offset = (int) ($cursor ?? 0);
+        $records = $this->data[$resource];
+        $page = array_slice($records, $offset, $limit);
+        $next = $offset + $limit < count($records) ? (string) ($offset + $limit) : null;
+
+        return new Page($page, $next);
+    }
+
+    public function post(string $path, array $payload, string $idempotencyKey): PostResult
+    {
+        // Their rule: the same key replays the first answer and changes nothing.
+        if (isset($this->answers[$idempotencyKey])) {
+            $first = $this->answers[$idempotencyKey];
+
+            return new PostResult($first->status, $first->body, replayed: true);
+        }
+
+        $this->posted[] = ['path' => $path, 'payload' => $payload, 'idempotency_key' => $idempotencyKey];
+
+        $answer = array_shift($this->queued) ?? new PostResult(201, ['data' => [
+            'transaction_reference' => sprintf('ES-TX-%06d', ++$this->sequence),
+            'status' => 'POSTED',
+        ]]);
+
+        if ($answer instanceof ExistingSystemException) {
+            throw $answer;
+        }
+
+        if (! $answer->retryable()) {
+            $this->answers[$idempotencyKey] = $answer;
+        }
+
+        return $answer;
+    }
+
+    /** Make the next posting get this answer (or throw this exception, as if their system were down). */
+    public function respondNextWith(PostResult|ExistingSystemException $answer): static
+    {
+        $this->queued[] = $answer;
+
+        return $this;
+    }
+
+    /** Replace a collection's records, e.g. to simulate a change in their system. */
+    public function put(string $resource, array $records): static
+    {
+        $this->data[$resource] = array_values($records);
+
+        return $this;
+    }
+
+    /** @return array<int, array<string, mixed>> */
+    public function records(string $resource): array
+    {
+        return $this->data[$resource] ?? [];
+    }
+}

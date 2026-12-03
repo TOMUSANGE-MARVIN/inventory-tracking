@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class TransferRequestLine extends Model
 {
-    protected $fillable = ['transfer_request_id', 'product_id', 'quantity'];
+    protected $fillable = ['transfer_request_id', 'product_id', 'quantity', 'external_id', 'pack_external_id', 'packs'];
 
     public function product(): BelongsTo
     {

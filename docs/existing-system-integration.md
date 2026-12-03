@@ -1,0 +1,66 @@
+# Link to the existing system
+
+How the item tracking module works with the client's existing inventory system, and what is still assumed.
+
+Their API is specified in [client-system/Endpoint_to_Source_Traceability.xlsx](client-system/Endpoint_to_Source_Traceability.xlsx). The tables it reads and writes are in [client-system/Logical_ERD_Overview.png](client-system/Logical_ERD_Overview.png).
+
+## How it works
+
+```
+existing system API ──(GET, every 5 min)──► ReferenceSync ──► module tables (external_id = their id)
+module scans ──► Postings ──► outbound_transactions ──(POST, every minute)──► OutboundSender ──► existing system API
+```
+
+- **Reading.** `ReferenceSync` copies branches, roles, users, products (with packs and manufacturer barcodes), services (with grams), suppliers, purchase orders, requisitions, transfers and stock levels. Records are matched by their id, so re-running only updates what changed. A record that refers to something not copied yet is skipped and reported, and the rest still go through.
+- **Writing.** Each tracking action queues one posting in the same database transaction as the action itself:
+
+  | Action | Endpoint |
+  |---|---|
+  | Dispatch | `/v1/transfer-dispatches` |
+  | Receipt | `/v1/transfer-receipts` |
+  | Cancelled dispatch | `/v1/transfer-dispatches/{ref}/cancellation` |
+  | Finished item | `/v1/item-disposals` |
+  | Refill | `/v1/refills` |
+
+  `OutboundSender` sends postings oldest first, each with its own `Idempotency-Key`.
+- **Ordering.** A posting that depends on another, such as a receipt on its dispatch, waits until that one is accepted.
+- **Outcomes.**
+  - **Accepted:** their system applied the posting.
+  - **Rejected:** a 4xx answer, meaning their rules refused it. It needs a person: fix the cause, then press Retry, which sends it with a new key.
+  - **Failed:** no answer after `max_attempts` tries. The tries back off: 1, 2, 4 … minutes, up to 1 hour.
+- **Tracing calls.** Every call is logged in `integration_logs` with a correlation id, which their developer can use to trace it.
+- **Head Office** has no branch id in their system. Locally it is the warehouse with `external_id = 'HO'`.
+
+## Running it
+
+| | |
+|---|---|
+| Driver | `EXISTING_SYSTEM_DRIVER=fake` serves [database/fixtures/existing-system.json](../database/fixtures/existing-system.json): sample data shaped like their API. `http` calls the real API. |
+| Automatic runs | `EXISTING_SYSTEM_ENABLED=true` schedules the sync every 5 minutes and sending every minute. The server needs `php artisan schedule:work`, or cron running `schedule:run`. |
+| By hand | `php artisan existing-system:sync [products services …]`, `php artisan existing-system:send` |
+| Screen | Settings → Existing system link (`/admin/integration`, super admin only) |
+| Settings | [config/existing_system.php](../config/existing_system.php) |
+
+## Assumptions to confirm with their developer
+
+1. **Authentication.** We assume OAuth 2 client credentials with the scopes listed in the config. A fixed token (`EXISTING_SYSTEM_TOKEN`) also works.
+2. **Response shape.** We assume:
+   - lists are `{"data": [...], "meta": {"next_cursor": ...}}`
+   - errors are `{"error": {"code", "message"}}`
+   - an accepted posting returns its reference in `data.transaction_reference`
+3. **Branch records.** Each has `branch_id`, `name`, `location_type` (`HEAD_OFFICE`/`BRANCH`) and `status`.
+4. **Requisition and transfer lines.** Each has `line_id`, `product_id`, `pack_id`, `quantity_packs`, `quantity_base` and `status`. The workbook only names their columns.
+5. **Request bodies of postings.** These are provisional (see [Postings.php](../app/Services/ExistingSystem/Postings.php)). The workbook gives the natural keys and rules, but not every field.
+6. **Cancellation version check.** The `If-Match` version isn't sent yet. We need to know where the dispatch version comes from.
+7. **Role mapping.** `existing_system.roles` is empty until we have their role list.
+8. **Staff sign-in.** Their API shares no usernames, emails or passwords. Synced users get a placeholder email and can't sign in until this is settled.
+9. **Updates only.** `updated_since` isn't used yet. Every sync reads everything, which is fine at the current data size.
+
+## Not built yet
+
+- The service scan flow: open booking, then `/v1/service-usage-events`.
+- Goods receipts.
+- Missing-item outcomes.
+- Emergency purchases and supplier submissions.
+- Stock-take adjustments.
+- Removing boxes, and gram-based stock in the module's own screens.

@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /** A purchase order raised in the existing system; items are scanned in against it. */
 class PurchaseOrder extends Model
 {
-    protected $fillable = ['external_id', 'reference', 'supplier_name', 'warehouse_id', 'status', 'ordered_at'];
+    protected $fillable = ['external_id', 'reference', 'supplier_name', 'warehouse_id', 'status', 'ordered_at', 'supplier_external_id', 'total_cost'];
 
     protected function casts(): array
     {

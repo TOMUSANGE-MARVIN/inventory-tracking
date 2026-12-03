@@ -47,3 +47,15 @@ function something()
 {
     // ..
 }
+
+/** The stand-in for the existing system's API (the default driver in tests). */
+function fakeSystem(): App\Services\ExistingSystem\FakeExistingSystemClient
+{
+    return app(App\Services\ExistingSystem\ExistingSystemClient::class);
+}
+
+/** Copy every kind of record from the (fake) existing system. */
+function syncAll(): array
+{
+    return app(App\Services\ExistingSystem\ReferenceSync::class)->run();
+}

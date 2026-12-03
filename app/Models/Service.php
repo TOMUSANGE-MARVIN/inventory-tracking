@@ -20,7 +20,7 @@ class Service extends Model
     public function products(): BelongsToMany
     {
         return $this->belongsToMany(Product::class, 'service_products')
-            ->withPivot('grams')
+            ->withPivot('grams', 'invalid_config')
             ->withTimestamps();
     }
 }

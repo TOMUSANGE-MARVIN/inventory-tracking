@@ -33,6 +33,11 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton('cart', fn ($app) => new \App\Support\Cart\CartManager($app));
 
         $this->app->alias('cart', \App\Support\Cart\CartManager::class);
+
+        // The existing system's API: the real one, or sample data shaped like it.
+        $this->app->singleton(\App\Services\ExistingSystem\ExistingSystemClient::class, fn () => config('existing_system.driver') === 'http'
+            ? new \App\Services\ExistingSystem\HttpExistingSystemClient(config('existing_system'))
+            : new \App\Services\ExistingSystem\FakeExistingSystemClient);
     }
 
     /**

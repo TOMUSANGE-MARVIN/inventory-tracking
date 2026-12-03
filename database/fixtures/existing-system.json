@@ -1,0 +1,109 @@
+{
+  "_note": "Sample data shaped like the existing system's API (docs/client-system/Endpoint_to_Source_Traceability.xlsx, Field Mapping sheet). Served by FakeExistingSystemClient. Line field names for requisitions/transfers and the branch record shape are assumptions until their OpenAPI spec arrives.",
+  "roles": [
+    { "id": 1, "name": "Super Admin", "status": "ACTIVE", "permissions": ["STOCK.RECEIPT.CREATE", "STOCK.TRANSFER.APPROVE", "STOCK.ADJUSTMENT.APPROVE"] },
+    { "id": 2, "name": "Branch Manager", "status": "ACTIVE", "permissions": ["STOCK.TRANSFER.RECEIVE", "PURCHASE.EMERGENCY.APPROVE"] },
+    { "id": 3, "name": "Stylist", "status": "ACTIVE", "permissions": ["POS.SERVICE.USE"] }
+  ],
+  "branches": [
+    { "branch_id": null, "location_type": "HEAD_OFFICE", "name": "Head Office", "status": "ACTIVE", "category": null },
+    { "branch_id": 1, "location_type": "BRANCH", "name": "Kansanga", "status": "ACTIVE", "category": "SALON" },
+    { "branch_id": 2, "location_type": "BRANCH", "name": "Ntinda", "status": "ACTIVE", "category": "SALON" },
+    { "branch_id": 3, "location_type": "BRANCH", "name": "Kololo", "status": "ACTIVE", "category": "SALON" }
+  ],
+  "users": [
+    { "id": 101, "display_name": "Grace Namubiru", "branch_id": null, "location_type": "HEAD_OFFICE", "role_id": 1, "status": "ACTIVE" },
+    { "id": 102, "display_name": "Sarah Nakato", "branch_id": 1, "location_type": "BRANCH", "role_id": 2, "status": "ACTIVE" },
+    { "id": 103, "display_name": "Joan Atim", "branch_id": 1, "location_type": "BRANCH", "role_id": 3, "status": "ACTIVE" },
+    { "id": 104, "display_name": "Peter Okello", "branch_id": 2, "location_type": "BRANCH", "role_id": 2, "status": "ACTIVE" },
+    { "id": 105, "display_name": "Rita Akello", "branch_id": 2, "location_type": "BRANCH", "role_id": 3, "status": "INACTIVE" }
+  ],
+  "products": [
+    {
+      "id": 1, "name": "Keratin Shampoo 1L", "category": { "code": 1, "label": "Hair care" }, "base_uom": { "id": 2, "code": "ml" },
+      "is_sold": false, "status": "ACTIVE", "sale_price": "0.00", "commission_pct": "0", "expected_heads_per_pack": "50",
+      "packs": [ { "pack_id": 11, "package_type": "Bottle", "net_quantity": "1000.000", "is_default": true, "is_active": true } ],
+      "department_ids": [1], "reorder_level": "5000.000",
+      "tracking": { "mode": "INDIVIDUAL", "refillable": false, "manufacturer_barcodes": ["6001067004516"] },
+      "reference_price": "30000.00"
+    },
+    {
+      "id": 2, "name": "Leave-in Conditioner 5L", "category": { "code": 1, "label": "Hair care" }, "base_uom": { "id": 2, "code": "ml" },
+      "is_sold": false, "status": "ACTIVE", "sale_price": "0.00", "commission_pct": "0", "expected_heads_per_pack": "330",
+      "packs": [ { "pack_id": 21, "package_type": "Jerrycan", "net_quantity": "5000.000", "is_default": true, "is_active": true } ],
+      "department_ids": [1], "reorder_level": "10000.000",
+      "tracking": { "mode": "INDIVIDUAL", "refillable": true, "manufacturer_barcodes": ["6009801234567"] },
+      "reference_price": "95000.00"
+    },
+    {
+      "id": 3, "name": "Hair Relaxer 1.8kg", "category": { "code": 2, "label": "Chemical treatments" }, "base_uom": { "id": 1, "code": "g" },
+      "is_sold": false, "status": "ACTIVE", "sale_price": "0.00", "commission_pct": "0", "expected_heads_per_pack": "12",
+      "packs": [
+        { "pack_id": 31, "package_type": "Tub", "net_quantity": "1800.000", "is_default": true, "is_active": true },
+        { "pack_id": 32, "package_type": "Carton of 6", "net_quantity": "10800.000", "is_default": false, "is_active": true }
+      ],
+      "department_ids": [1], "reorder_level": "3600.000",
+      "tracking": { "mode": "INDIVIDUAL", "refillable": false, "manufacturer_barcodes": ["6001234500018", "6001234500025"] },
+      "reference_price": "65000.00"
+    },
+    {
+      "id": 4, "name": "Nail Polish Remover 500ml", "category": { "code": 3, "label": "Nails" }, "base_uom": { "id": 2, "code": "ml" },
+      "is_sold": true, "status": "ACTIVE", "sale_price": "15000.00", "commission_pct": "5", "expected_heads_per_pack": "50",
+      "packs": [ { "pack_id": 41, "package_type": "Bottle", "net_quantity": "500.000", "is_default": true, "is_active": true } ],
+      "department_ids": [2], "reorder_level": "1000.000",
+      "tracking": { "mode": "INDIVIDUAL", "refillable": false, "manufacturer_barcodes": ["5012345678900"] },
+      "reference_price": "12000.00"
+    },
+    {
+      "id": 5, "name": "Disposable Nail Tips (100)", "category": { "code": 3, "label": "Nails" }, "base_uom": { "id": 3, "code": "pcs" },
+      "is_sold": false, "status": "ACTIVE", "sale_price": "0.00", "commission_pct": "0", "expected_heads_per_pack": "10",
+      "packs": [ { "pack_id": 51, "package_type": "Pack", "net_quantity": "100.000", "is_default": true, "is_active": true } ],
+      "department_ids": [2], "reorder_level": "200.000",
+      "tracking": { "mode": "QUANTITY", "refillable": false, "manufacturer_barcodes": [] },
+      "reference_price": "8000.00"
+    },
+    {
+      "id": 6, "name": "Old Styling Gel 250ml", "category": { "code": 1, "label": "Hair care" }, "base_uom": { "id": 2, "code": "ml" },
+      "is_sold": false, "status": "INACTIVE", "sale_price": "0.00", "commission_pct": "0", "expected_heads_per_pack": null,
+      "packs": [ { "pack_id": 61, "package_type": "Jar", "net_quantity": "250.000", "is_default": true, "is_active": false } ],
+      "department_ids": [1], "reorder_level": null,
+      "tracking": { "mode": "INDIVIDUAL", "refillable": false, "manufacturer_barcodes": [] },
+      "reference_price": null
+    }
+  ],
+  "services": [
+    { "id": 21, "name": "Wash & Blow-dry", "status": "ACTIVE", "price_incl_vat": "25000.00", "price_excl_vat": "21186.44", "department_id": 1,
+      "product_usage": [ { "product_id": 1, "quantity_per_service": "20", "uom": "ml", "invalid_config": false }, { "product_id": 2, "quantity_per_service": "15", "uom": "ml", "invalid_config": false } ] },
+    { "id": 22, "name": "Relaxer Treatment", "status": "ACTIVE", "price_incl_vat": "60000.00", "price_excl_vat": "50847.46", "department_id": 1,
+      "product_usage": [ { "product_id": 3, "quantity_per_service": "150", "uom": "g", "invalid_config": false } ] },
+    { "id": 23, "name": "Manicure", "status": "ACTIVE", "price_incl_vat": "20000.00", "price_excl_vat": "16949.15", "department_id": 2,
+      "product_usage": [ { "product_id": 4, "quantity_per_service": "10", "uom": "ml", "invalid_config": false }, { "product_id": 5, "quantity_per_service": "10", "uom": "pcs", "invalid_config": false } ] },
+    { "id": 24, "name": "Scalp Treatment (old)", "status": "INACTIVE", "price_incl_vat": "30000.00", "price_excl_vat": "25423.73", "department_id": 1,
+      "product_usage": [ { "product_id": 1, "quantity_per_service": null, "uom": "ml", "invalid_config": true } ] }
+  ],
+  "suppliers": [
+    { "id": 31, "name": "Beauty Supplies Ltd", "payable_gl_code": "2100", "is_emergency_supplier": false, "status": "ACTIVE", "tin": "1000123456" },
+    { "id": 32, "name": "Owino Market – Stall 14", "payable_gl_code": null, "is_emergency_supplier": true, "status": "ACTIVE", "tin": null }
+  ],
+  "purchase-orders": [
+    { "order_number": "PO-2026-0101", "supplier_id": 31, "order_date": "2026-11-28", "status": "ORDERED", "total_cost": "1062000.00",
+      "lines": [
+        { "line_id": 501, "product_id": 1, "pack_id": 11, "ordered_packs": "24", "ordered_base_quantity": "24000.000", "unit_cost_per_pack": "28000.00", "received_packs": "0" },
+        { "line_id": 502, "product_id": 3, "pack_id": 32, "ordered_packs": "1", "ordered_base_quantity": "10800.000", "unit_cost_per_pack": "390000.00", "received_packs": "0" }
+      ] }
+  ],
+  "requisitions": [
+    { "requisition_number": "RQ-2026-0045", "branch_id": 1, "status": "SUBMITTED", "date": "2026-12-01",
+      "lines": [ { "line_id": 701, "product_id": 1, "pack_id": 11, "quantity_packs": "4", "quantity_base": "4000.000", "status": "SUBMITTED" } ] }
+  ],
+  "transfers": [
+    { "transfer_number": "TR-2026-0012", "from_location": "HEAD_OFFICE", "to_branch_id": 2, "status": "DISPATCH_PENDING", "date": "2026-12-02",
+      "lines": [ { "line_id": 801, "product_id": 3, "pack_id": 31, "quantity_packs": "2", "quantity_base": "3600.000", "status": "PENDING" } ] }
+  ],
+  "stock-levels": [
+    { "location": "HEAD_OFFICE", "product_id": 1, "quantity_base_units": "36000.000", "unit_cost": "28.0000", "in_transit_quantity": "0.000", "minimum_level": "10000.000", "version": 7 },
+    { "location": "HEAD_OFFICE", "product_id": 3, "quantity_base_units": "9000.000", "unit_cost": "36.1111", "in_transit_quantity": "0.000", "minimum_level": "3600.000", "version": 3 },
+    { "location": 1, "product_id": 1, "quantity_base_units": "2450.000", "unit_cost": "28.0000", "in_transit_quantity": "0.000", "minimum_level": "3000.000", "version": 12 },
+    { "location": 2, "product_id": 3, "quantity_base_units": "1650.000", "unit_cost": "36.1111", "in_transit_quantity": "0.000", "minimum_level": "1800.000", "version": 5 }
+  ]
+}
