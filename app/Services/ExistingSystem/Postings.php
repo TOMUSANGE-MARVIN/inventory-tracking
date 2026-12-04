@@ -17,6 +17,8 @@ use App\Models\ProductPack;
 use App\Models\ServiceUsage;
 use App\Models\StockItem;
 use App\Models\StockScan;
+use App\Models\StockTake;
+use App\Models\StockTakeLine;
 use App\Models\SupplierSubmission;
 use App\Models\Transfer;
 use App\Models\TransferDetails;
@@ -58,6 +60,8 @@ class Postings
     public const SUPPLIER_SUBMISSION = 'supplier_submission';
 
     public const EMERGENCY_PURCHASE = 'emergency_purchase';
+
+    public const STOCK_ADJUSTMENT = 'stock_adjustment';
 
     /**
      * Goods received at Head Office against a purchase order. Their rules:
@@ -332,6 +336,38 @@ class Postings
             'purchased_at' => $purchase->purchased_at?->toIso8601String(),
             'item_barcodes' => $items->pluck('code')->sort()->values()->all(),
         ], dependsOn: $purchase->supplier?->external_id ? null : $purchase->submission?->posting());
+    }
+
+    /**
+     * An approved stock take. Their rules: each line carries the official
+     * level counted against (with its version), the count and the difference,
+     * and a reason; approver ≠ counter; a version that changed since the
+     * count is refused (409 CONFLICT_VERSION) and the location is counted again.
+     */
+    public function stockAdjusted(StockTake $take): void
+    {
+        $take->loadMissing('warehouse', 'lines');
+        $user = fn (?string $id) => $id ? $this->numeric(User::query()->whereKey($id)->value('external_id')) : null;
+
+        $this->queue(self::STOCK_ADJUSTMENT, $take->reference, '/v1/stock-adjustments', [
+            'module_stocktake_id' => $take->reference,
+            'location' => Locations::forPosting($take->warehouse),
+            'counted_by' => $user($take->counted_by),
+            'approver_user_id' => $user($take->approved_by),
+            'counted_at' => $take->submitted_at?->toIso8601String(),
+            'approved_at' => $take->approved_at?->toIso8601String(),
+            'lines' => $take->lines
+                // Only products their system knows; one it has no level for is counted against zero.
+                ->filter(fn (StockTakeLine $l) => $this->productExternalId($l->product_id) !== null)
+                ->map(fn (StockTakeLine $l) => [
+                    'product_id' => $this->productExternalId($l->product_id),
+                    'expected_base' => $this->decimal($l->expected_base ?? 0),
+                    'expected_version' => $l->expected_version === null ? null : $this->numeric($l->expected_version),
+                    'counted_base' => $this->decimal($l->counted_base),
+                    'delta_base' => $this->decimal((float) $l->counted_base - (float) ($l->expected_base ?? 0)),
+                    'reason' => $l->reason,
+                ])->values()->all(),
+        ]);
     }
 
     // ---------------------------------------------------------------- Helpers

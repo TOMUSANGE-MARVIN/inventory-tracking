@@ -29,6 +29,7 @@ module scans ──► Postings ──► outbound_transactions ──(POST, eve
   | Usage reversed (service cancelled) | `/v1/service-usage-events/{ref}/reversal` |
   | New supplier met on an emergency purchase | `/v1/supplier-submissions` |
   | Emergency purchase, bought and in stock | `/v1/emergency-purchases` |
+  | Approved stock take | `/v1/stock-adjustments` |
 
   `OutboundSender` sends postings oldest first, each with its own `Idempotency-Key`.
 - **Ordering.** A posting that depends on another, such as a receipt on its dispatch, waits until that one is accepted.
@@ -104,9 +105,19 @@ module scans ──► Postings ──► outbound_transactions ──(POST, eve
     - **Duplicates:** we refuse locally a name, phone or TIN that matches a supplier we already have, and reuse an open submission with the same name.
     - **Their answer:** we assume `GET /v1/supplier-submissions/{transaction_reference}` returns `status` (`MATCHED`, `CREATED`, `PENDING_REVIEW` or `REJECTED`) and `supplier_id`.
     - **Purchases with a new supplier:** these wait until the submission is accepted, and refer to it by `supplier_submission_ref`.
-22. **Updates only.** `updated_since` isn't used yet. Every sync reads everything, which is fine at the current data size.
+22. **Stock takes.**
+    - **Counting:** a branch admin, or a super admin, counts a location. They scan every labelled unit and enter or scan the packs of counted products. The official levels are re-read from `/v1/stock-levels` when the count starts.
+    - **Each line:** the official level and its `version`, what was counted (labelled units at what the module says is left in them), and the difference. Any difference needs a reason.
+    - **Approval:** Head Office approves, and never the person who counted.
+    - **On approval:**
+      - labelled units recorded there but not found are written off
+      - units found there but recorded elsewhere are moved there, and a missing unit that turns up closes its missing case as found
+      - every product's module stock there is set to the count
+    - **Posting body:** `module_stocktake_id`, `location`, `counted_by`, `approver_user_id`, `counted_at`, `approved_at`, and per line `product_id`, `expected_base`, `expected_version`, `counted_base`, `delta_base` and `reason`. A product they have no level for is posted with `expected_base` 0.
+    - **Their stock changed since the count:** they answer 409 `CONFLICT_VERSION`. The module shows "count again", but it doesn't undo the module's own changes, because those match what was physically counted.
+    - **Field names:** the workbook gives the rules, not these names.
+23. **Updates only.** `updated_since` isn't used yet. Every sync reads everything, which is fine at the current data size.
 
 ## Not built yet
 
 - Undoing a goods receipt. Their API has no reversal endpoint for receipts, so a wrong receipt has to be corrected in their system.
-- Stock-take adjustments.

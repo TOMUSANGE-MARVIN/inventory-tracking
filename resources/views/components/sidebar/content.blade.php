@@ -16,6 +16,7 @@
         <x-sidebar.link title="{{ __('Scan station') }}" href="{{ route('tracking.station') }}" :isActive="request()->routeIs('tracking.station')" :icon="$i('qrcode')" />
         <x-sidebar.link title="{{ __('Where is this item?') }}" href="{{ route('tracking.lookup') }}" :isActive="request()->routeIs('tracking.lookup')" :icon="$i('map-marker-alt')" />
         <x-sidebar.link title="{{ __('Emergency purchases') }}" href="{{ route('tracking.emergency') }}" :isActive="request()->routeIs('tracking.emergency')" :icon="$i('shopping-basket')" />
+        <x-sidebar.link title="{{ __('Stock take') }}" href="{{ route('tracking.stocktake') }}" :isActive="request()->routeIs('tracking.stocktake')" :icon="$i('clipboard-list')" />
         <x-sidebar.link title="{{ __('Missing items') }}" href="{{ route('tracking.missing') }}" :isActive="request()->routeIs('tracking.missing')" :icon="$i('exclamation-triangle')" />
         <x-sidebar.link title="{{ __('Refills') }}" href="{{ route('tracking.refills') }}" :isActive="request()->routeIs('tracking.refills')" :icon="$i('redo-alt')" />
         <x-sidebar.link title="{{ __('Movement history') }}" href="{{ route('tracking.history') }}" :isActive="request()->routeIs('tracking.history')" :icon="$i('history')" />

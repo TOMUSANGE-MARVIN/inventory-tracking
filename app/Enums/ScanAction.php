@@ -19,6 +19,7 @@ enum ScanAction: string
     case WRITTEN_OFF = 'written_off';
     case FOUND = 'found';
     case REPACKED = 'repacked';
+    case STOCK_TAKE = 'stock_take';
 
     public function label(): string
     {
@@ -36,6 +37,7 @@ enum ScanAction: string
             self::WRITTEN_OFF => __('Missing – written off'),
             self::FOUND => __('Missing – found'),
             self::REPACKED => __('Used to refill'),
+            self::STOCK_TAKE => __('Stock take adjustment'),
         };
     }
 
@@ -54,6 +56,7 @@ enum ScanAction: string
             self::WRITTEN_OFF => 'bg-gray-200 text-gray-800',
             self::FOUND => 'bg-green-100 text-green-800',
             self::REPACKED => 'bg-purple-100 text-purple-800',
+            self::STOCK_TAKE => 'bg-indigo-100 text-indigo-800',
         };
     }
 
