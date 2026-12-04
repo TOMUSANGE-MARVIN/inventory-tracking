@@ -137,6 +137,15 @@ class Index extends Component
             if (! $this->active) {
                 $this->signOutEverywhere($user->id);
             }
+
+            \App\Support\Activity::record(
+                $this->editingId ? 'user.updated' : 'user.created',
+                ($this->editingId ? __('Team member updated: :name', ['name' => $user->name]) : __('Team member added: :name', ['name' => $user->name]))
+                    . ' (' . $this->userRole . ($this->userRole === 'admin' ? '' : ', ' . Warehouse::query()->whereKey($this->branchId)->value('name')) . ($this->active ? '' : ', ' . __('inactive')) . ')',
+                $user,
+                $this->userRole === 'admin' ? null : (int) $this->branchId,
+                after: ['role' => $this->userRole, 'branch_id' => $this->userRole === 'admin' ? null : (int) $this->branchId, 'active' => $this->active, 'password_changed' => $this->password !== ''],
+            );
         });
 
         $this->flash = ['type' => 'success', 'message' => $this->editingId ? __(':name updated.', ['name' => $this->name]) : __(':name can now sign in.', ['name' => $this->name])];
@@ -156,6 +165,11 @@ class Index extends Component
         }
 
         $user->update(['status' => $nowActive ? 1 : 0]);
+        \App\Support\Activity::record(
+            $nowActive ? 'user.activated' : 'user.deactivated',
+            $nowActive ? __('Team member can sign in again: :name', ['name' => $user->name]) : __('Team member deactivated: :name', ['name' => $user->name]),
+            $user,
+        );
 
         if (! $nowActive) {
             $this->signOutEverywhere($user->id);

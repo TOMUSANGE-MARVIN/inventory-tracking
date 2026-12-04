@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Models\Concerns\RecordsActivity;
 use App\Services\ExistingSystem\Postings;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -11,6 +12,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /** Something a branch bought urgently from petty cash, with approval and a receipt. */
 class EmergencyPurchase extends Model
 {
+    use RecordsActivity;
+
     public const REQUESTED = 'requested';
 
     public const APPROVED = 'approved';

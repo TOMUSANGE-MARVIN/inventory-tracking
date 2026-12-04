@@ -13,6 +13,7 @@ use App\Models\OutboundTransaction;
 use App\Models\Product;
 use App\Models\ProductBarcode;
 use App\Models\ProductPack;
+use App\Models\ProductWarehouse;
 use App\Models\PurchaseOrder;
 use App\Models\Service;
 use App\Models\Supplier;
@@ -329,9 +330,12 @@ class ReferenceSync
 
     private function stockLevel(array $r): void
     {
+        $warehouseId = Locations::warehouseId($r['location'] ?? null);
+        $productId = $this->productId($r['product_id']);
+
         ExternalStockLevel::query()->updateOrCreate([
-            'warehouse_id' => Locations::warehouseId($r['location'] ?? null),
-            'product_id' => $this->productId($r['product_id']),
+            'warehouse_id' => $warehouseId,
+            'product_id' => $productId,
         ], [
             'quantity' => $r['quantity_base_units'] ?? 0,
             'unit_cost' => $r['unit_cost'] ?? null,
@@ -339,6 +343,8 @@ class ReferenceSync
             'minimum_level' => $r['minimum_level'] ?? null,
             'version' => $r['version'] ?? null,
             'reported_at' => now(),
+            // The module's level at the same moment, to follow the level until the next read (see StockAlerts).
+            'module_base_at_report' => (float) ProductWarehouse::query()->where('warehouse_id', $warehouseId)->where('product_id', $productId)->value('quantity_base'),
         ]);
     }
 

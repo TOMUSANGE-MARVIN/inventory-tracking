@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /** The official stock level of a product at a location, as last reported by the existing system. */
 class ExternalStockLevel extends Model
 {
-    protected $fillable = ['warehouse_id', 'product_id', 'quantity', 'unit_cost', 'in_transit_quantity', 'minimum_level', 'version', 'reported_at'];
+    protected $fillable = ['warehouse_id', 'product_id', 'quantity', 'unit_cost', 'in_transit_quantity', 'minimum_level', 'version', 'reported_at', 'module_base_at_report'];
 
     protected function casts(): array
     {

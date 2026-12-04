@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\TransferStatus;
 use App\Livewire\Tracking\Overview;
-use App\Models\ProductWarehouse;
+use App\Models\StockAlert;
 use App\Models\Transfer;
 use App\Support\Branches;
 use App\Traits\WithAlert;
@@ -43,16 +43,14 @@ new class extends Component
             ->oldest('dispatched_at')->get();
     }
 
-    /** Low stock grouped by location; only rows with a re-order level set count. */
+    /** Products at or below their minimum, grouped by location (see App\Services\StockAlerts). */
     #[Computed]
     public function lowStock()
     {
-        return Branches::scope(ProductWarehouse::query())
-            ->with('product:id,name', 'warehouse:id,name')
+        return Branches::scope(StockAlert::query())->open()
+            ->with('product:id,name,base_uom', 'warehouse:id,name')
             ->whereHas('product')
-            ->where('stock_alert', '>', 0)
-            ->whereColumn('qty', '<=', 'stock_alert')
-            ->orderBy('qty')
+            ->orderBy('level_base')
             ->get()
             ->groupBy('warehouse_id');
     }
@@ -210,9 +208,9 @@ new class extends Component
                                         </div>
                                         <div class="mt-1.5 flex flex-wrap gap-1">
                                             @foreach ($rows->take(3) as $row)
-                                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-gray-100 dark:bg-gray-800 text-xs text-gray-700 dark:text-gray-300">
+                                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-gray-100 dark:bg-gray-800 text-xs text-gray-700 dark:text-gray-300" title="{{ __('Minimum :min', ['min' => $row->minimum()]) }}">
                                                     {{ \Illuminate\Support\Str::limit($row->product?->name, 22) }}
-                                                    <b class="tabular-nums {{ $row->qty == 0 ? 'text-[#b02f2f] dark:text-[#f08a8a]' : 'text-gray-900 dark:text-white' }}">{{ $row->qty }}</b>
+                                                    <b class="tabular-nums {{ (float) $row->level_base <= 0 ? 'text-[#b02f2f] dark:text-[#f08a8a]' : 'text-gray-900 dark:text-white' }}">{{ $row->level() }}</b>
                                                 </span>
                                             @endforeach
                                             @if ($rows->count() > 3)

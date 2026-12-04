@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Models\Concerns\RecordsActivity;
 use App\Services\ExistingSystem\Postings;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -12,6 +13,8 @@ use Illuminate\Support\Str;
 /** A supplier not yet in the existing system, sent there to be matched to one or created. */
 class SupplierSubmission extends Model
 {
+    use RecordsActivity;
+
     public const SUBMITTED = 'submitted';
 
     public const MATCHED = 'matched';

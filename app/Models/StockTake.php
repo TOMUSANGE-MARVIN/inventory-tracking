@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Models\Concerns\RecordsActivity;
 use App\Services\ExistingSystem\Postings;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -12,6 +13,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /** A count of everything at one location, set against the official levels. */
 class StockTake extends Model
 {
+    use RecordsActivity;
+
     public const COUNTING = 'counting';
 
     public const SUBMITTED = 'submitted';

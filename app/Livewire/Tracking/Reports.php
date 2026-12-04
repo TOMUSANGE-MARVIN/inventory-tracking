@@ -22,7 +22,8 @@ class Reports extends Component
 {
     use WithPagination;
 
-    public const TABS = ['losses', 'transfers', 'usage', 'compare', 'value', 'movements', 'corrections'];
+    /** The tabs with their own layout; the others are shown as a table (see TrackingReports::table). */
+    public const CUSTOM = ['losses', 'transfers', 'usage', 'compare', 'value', 'movements', 'corrections', 'activity'];
 
     #[Url]
     public string $tab = 'losses';
@@ -49,12 +50,19 @@ class Reports extends Component
 
         $this->from = $this->validDate($this->from) ?? today()->startOfMonth()->toDateString();
         $this->to = $this->validDate($this->to) ?? today()->toDateString();
-        $this->tab = in_array($this->tab, self::TABS, true) ? $this->tab : 'losses';
+        $this->tab = array_key_exists($this->tab, TrackingReports::TITLES) ? $this->tab : 'losses';
     }
 
     public function updating(): void
     {
         $this->resetPage();
+    }
+
+    /** The action filter means something different on each tab. */
+    public function updatedTab(): void
+    {
+        $this->tab = array_key_exists($this->tab, TrackingReports::TITLES) ? $this->tab : 'losses';
+        $this->action = '';
     }
 
     /** Quick ranges: this week, this month, last month, last 30 days. */
@@ -120,7 +128,12 @@ class Reports extends Component
                     'summary' => $reports->movementSummary(),
                     'scans' => $reports->movementsQuery($this->action ?: null)->paginate(25),
                 ],
-                default => $reports->losses(),
+                'activity' => [
+                    'summary' => $reports->activitySummary(),
+                    'entries' => $reports->activityQuery($this->action ?: null)->paginate(30),
+                ],
+                'losses' => $reports->losses(),
+                default => array_combine(['headings', 'rows', 'summary'], $reports->table($this->tab)),
             },
         ]);
     }

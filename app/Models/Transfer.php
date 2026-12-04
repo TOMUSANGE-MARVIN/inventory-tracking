@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\TransferStatus;
+use App\Models\Concerns\RecordsActivity;
 use App\Support\HasAdvancedFilter;
 use App\Traits\HasUuid;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -62,6 +63,7 @@ class Transfer extends Model
     use HasAdvancedFilter;
     use HasFactory;
     use HasUuid;
+    use RecordsActivity;
 
     public const ATTRIBUTES = [
         'id',
@@ -169,5 +171,29 @@ class Transfer extends Model
     public function transferDetails(): HasMany
     {
         return $this->hasMany(TransferDetails::class);
+    }
+
+    // ------------------------------------------------------------ Activity log
+
+    protected function activityAction(string $event): string
+    {
+        return 'transfer.' . ($event === 'created' ? 'dispatched' : strtolower($this->status?->name ?? 'changed'));
+    }
+
+    protected function activityDescription(string $event): string
+    {
+        $to = Warehouse::query()->whereKey($this->to_warehouse_id)->value('name');
+
+        return $event === 'created'
+            ? __('Transfer :ref dispatched to :to', ['ref' => $this->reference, 'to' => $to])
+            : __('Transfer :ref: :status', ['ref' => $this->reference, 'status' => $this->status?->label()]);
+    }
+
+    /** Dispatching happens where it leaves; receiving where it arrives. */
+    protected function activityWarehouseId(): ?int
+    {
+        return in_array($this->status, [TransferStatus::RECEIVED, TransferStatus::DISCREPANCY], true)
+            ? (int) $this->to_warehouse_id
+            : (int) $this->from_warehouse_id;
     }
 }

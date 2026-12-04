@@ -58,6 +58,10 @@ class AppServiceProvider extends ServiceProvider
 
         JsonResource::withoutWrapping();
 
+        // The activity log: signing in and out.
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Auth\Events\Login::class, fn ($e) => \App\Support\Activity::record('auth.login', __('Signed in'), $e->user, userId: (string) $e->user->getAuthIdentifier()));
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Auth\Events\Logout::class, fn ($e) => $e->user && \App\Support\Activity::record('auth.logout', __('Signed out'), $e->user, userId: (string) $e->user->getAuthIdentifier()));
+
         try {
             if (Schema::hasTable('settings')) {
                 $settings = Setting::query()->first();

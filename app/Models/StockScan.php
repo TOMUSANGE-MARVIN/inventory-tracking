@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\ScanAction;
+use App\Models\Concerns\RecordsActivity;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class StockScan extends Model
 {
+    use RecordsActivity;
+
     protected $fillable = [
         'product_id',
         'stock_item_id',
@@ -55,5 +58,32 @@ class StockScan extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    // ------------------------------------------------------------ Activity log
+
+    protected function activityStatusField(): ?string
+    {
+        return null;
+    }
+
+    protected function activityAction(string $event): string
+    {
+        return 'scan.' . strtolower((string) ($this->getAttributes()['action'] ?? 'other'));
+    }
+
+    protected function activityName(): string
+    {
+        return $this->action?->label() ?? __('Scan');
+    }
+
+    protected function activityDescription(string $event): string
+    {
+        static $names = [];
+        $product = $names[$this->product_id] ??= (string) Product::query()->whereKey($this->product_id)->value('name');
+
+        return $this->code
+            ? "{$this->activityName()}: {$this->code} ({$product})"
+            : "{$this->activityName()}: " . trans_choice(':n pack|:n packs', (int) $this->quantity, ['n' => (int) $this->quantity]) . " ({$product})";
     }
 }

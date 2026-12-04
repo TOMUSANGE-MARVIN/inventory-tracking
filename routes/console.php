@@ -33,3 +33,8 @@ if (config('existing_system.enabled')) {
     Schedule::command('existing-system:sync')->everyFiveMinutes()->withoutOverlapping();
     Schedule::command('existing-system:send')->everyMinute()->withoutOverlapping();
 }
+
+// Low stock (module-only): checked every few minutes as well as right after each stock change,
+// and a daily summary of everything still low. Emails go through the queue.
+Schedule::command('stock-alerts:check')->everyFiveMinutes()->withoutOverlapping();
+Schedule::command('stock-alerts:summary')->dailyAt(config('tracking.low_stock.summary_at', '07:00'));

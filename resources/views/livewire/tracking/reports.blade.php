@@ -14,6 +14,12 @@
         'value' => ['coins', __('Stock value')],
         'movements' => ['history', __('Movements')],
         'corrections' => ['undo', __('Corrections')],
+        'emergency' => ['shopping-basket', __('Emergency purchases')],
+        'requests' => ['concierge-bell', __('Client requests')],
+        'alerts' => ['arrow-down', __('Low stock')],
+        'stocktakes' => ['clipboard-list', __('Stock takes')],
+        'refills' => ['redo-alt', __('Refills')],
+        'activity' => ['stream', __('Activity log')],
     ];
     $period = \Illuminate\Support\Carbon::parse($from)->format('j M Y') . ' – ' . \Illuminate\Support\Carbon::parse($to)->format('j M Y');
     $th = 'px-4 py-2.5 text-left text-xs font-medium text-gray-500 dark:text-gray-400 whitespace-nowrap';
@@ -553,7 +559,7 @@
             </x-dash.card>
         </div>
 
-    @else
+    @elseif ($tab === 'movements')
         {{-- ============================== MOVEMENTS ============================== --}}
         <div class="flex flex-wrap gap-2">
             <button type="button" wire:click="$set('action', '')" @class(['px-3 py-1.5 rounded-full text-xs font-semibold border', 'bg-gray-900 text-white border-gray-900 dark:bg-white dark:text-gray-900' => $action === '', 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300' => $action !== ''])>
@@ -592,6 +598,93 @@
                 </table>
             </div>
             <div class="mt-3">{{ $data['scans']->links() }}</div>
+        </x-dash.card>
+
+    @elseif ($tab === 'activity')
+        {{-- ============================== ACTIVITY LOG ============================== --}}
+        <div class="flex flex-wrap gap-2">
+            <button type="button" wire:click="$set('action', '')" @class(['px-3 py-1.5 rounded-full text-xs font-semibold border', 'bg-gray-900 text-white border-gray-900 dark:bg-white dark:text-gray-900' => $action === '', 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300' => $action !== ''])>
+                {{ __('All') }} · {{ number_format($data['summary']->sum()) }}
+            </button>
+            @foreach ($data['summary']->filter() as $kind => $n)
+                <button type="button" wire:click="$set('action', '{{ $kind }}')" @class(['px-3 py-1.5 rounded-full text-xs font-semibold border', 'bg-primary-600 text-white border-primary-600' => $action === $kind, 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300' => $action !== $kind])>
+                    {{ __(\App\Models\ActivityLog::KINDS[$kind]) }} · {{ number_format($n) }}
+                </button>
+            @endforeach
+        </div>
+
+        <x-dash.card>
+            <div class="-mx-4 sm:-mx-5 -mt-4 sm:-mt-5 overflow-x-auto">
+                <table class="w-full">
+                    <thead class="border-b border-gray-100 dark:border-gray-800"><tr>
+                        @foreach ([__('When'), __('Who'), __('Location'), __('What'), __('Details')] as $h)
+                            <th class="{{ $th }}">{{ $h }}</th>
+                        @endforeach
+                    </tr></thead>
+                    <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                        @forelse ($data['entries'] as $e)
+                            <tr wire:key="act-{{ $e->id }}" x-data="{ open: false }">
+                                <td class="{{ $td }} whitespace-nowrap tabular-nums">{{ $e->occurred_at->format('d M Y H:i:s') }}</td>
+                                <td class="{{ $td }} whitespace-nowrap">{{ $e->user?->name ?? __('System') }}</td>
+                                <td class="{{ $td }} whitespace-nowrap">{{ $e->warehouse?->name ?? '—' }}</td>
+                                <td class="{{ $td }} whitespace-nowrap text-xs text-gray-500">{{ $e->kindLabel() }}</td>
+                                <td class="{{ $td }}">
+                                    {{ $e->description }}
+                                    @if ($e->before || $e->after)
+                                        <button type="button" @click="open = !open" class="ml-1 text-xs text-primary-600 hover:underline" x-text="open ? '{{ __('hide') }}' : '{{ __('changes') }}'"></button>
+                                        <div x-show="open" x-cloak class="mt-1 text-xs font-mono text-gray-600 dark:text-gray-400 space-y-0.5">
+                                            @foreach (array_unique(array_merge(array_keys($e->before ?? []), array_keys($e->after ?? []))) as $field)
+                                                <div>{{ $field }}: @if ($e->before !== null)<span class="line-through text-gray-400">{{ json_encode($e->before[$field] ?? null) }}</span> → @endif{{ json_encode($e->after[$field] ?? null) }}</div>
+                                            @endforeach
+                                        </div>
+                                    @endif
+                                </td>
+                            </tr>
+                        @empty
+                            <tr><td colspan="5" class="{{ $td }} text-center text-gray-500 py-8">{{ __('Nothing recorded in this period.') }}</td></tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+            <div class="mt-3">{{ $data['entries']->links() }}</div>
+        </x-dash.card>
+
+    @else
+        {{-- ============== EMERGENCY PURCHASES, CLIENT REQUESTS, LOW STOCK, STOCK TAKES, REFILLS ============== --}}
+        @if ($data['summary'])
+            <div class="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
+                @foreach ($data['summary'] as $label => $value)
+                    <div class="panel px-4 py-3">
+                        <div class="text-xs text-gray-500 dark:text-gray-400">{{ __($label) }}</div>
+                        <div class="mt-1 text-lg font-bold tabular-nums text-gray-900 dark:text-white">{{ $value }}</div>
+                    </div>
+                @endforeach
+            </div>
+        @endif
+
+        <x-dash.card>
+            <div class="-mx-4 sm:-mx-5 -mt-4 sm:-mt-5 overflow-x-auto">
+                <table class="w-full">
+                    <thead class="border-b border-gray-100 dark:border-gray-800"><tr>
+                        @foreach ($data['headings'] as $h)
+                            <th class="{{ $th }}">{{ __($h) }}</th>
+                        @endforeach
+                    </tr></thead>
+                    <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                        @forelse ($data['rows'] as $row)
+                            <tr>
+                                @foreach (array_values($row) as $cell)
+                                    {{-- Amounts come as numbers or decimal strings ("64000.00"); codes and receipt numbers stay as typed. --}}
+                                    @php($number = is_int($cell) || is_float($cell) || (is_string($cell) && is_numeric($cell) && str_contains($cell, '.')))
+                                    <td @class([$td, 'text-right tabular-nums whitespace-nowrap' => $number])>{{ $number ? number_format((float) $cell, fmod((float) $cell, 1.0) == 0.0 ? 0 : 2) : $cell }}</td>
+                                @endforeach
+                            </tr>
+                        @empty
+                            <tr><td colspan="{{ count($data['headings']) }}" class="{{ $td }} text-center text-gray-500 py-8">{{ __('Nothing in this period.') }}</td></tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
         </x-dash.card>
     @endif
     </div>

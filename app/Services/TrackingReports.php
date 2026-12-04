@@ -23,6 +23,23 @@ use Illuminate\Support\Collection;
  */
 class TrackingReports
 {
+    /** Every report, by its tab; the order is the order of the tabs. */
+    public const TITLES = [
+        'losses' => 'Losses',
+        'transfers' => 'Transfers',
+        'usage' => 'Usage',
+        'compare' => 'Branch comparison',
+        'value' => 'Stock value',
+        'movements' => 'Movements',
+        'corrections' => 'Corrections',
+        'emergency' => 'Emergency purchases',
+        'requests' => 'Client requests',
+        'alerts' => 'Low stock',
+        'stocktakes' => 'Stock takes',
+        'refills' => 'Refills',
+        'activity' => 'Activity log',
+    ];
+
     public function __construct(
         private Carbon $from,
         private Carbon $to,
@@ -545,5 +562,277 @@ class TrackingReports
             ->selectRaw('action, COUNT(*) as n')->groupBy('action')->pluck('n', 'action');
 
         return collect(ScanAction::cases())->map(fn (ScanAction $a) => ['action' => $a, 'count' => (int) ($counts[$a->value] ?? 0)]);
+    }
+
+    // ----------------------------------------------------------- As a table
+
+    /**
+     * One report as a table: headings, rows and summary figures. The Excel/PDF
+     * downloads use every report this way; the screen shows the newer ones so.
+     *
+     * @return array{0: array<string>, 1: iterable<array>, 2: array<string, string>}
+     */
+    public function table(string $tab, ?string $action = null): array
+    {
+        $ugx = fn ($v) => 'UGX ' . number_format((float) $v);
+
+        return match ($tab) {
+            'losses' => (function () use ($ugx) {
+                $d = $this->losses();
+
+                return [
+                    ['Date', 'Unit', 'Status', 'Product', 'Location', 'Transfer', 'Sent by', 'Received by', 'Cost (UGX)', 'Selling (UGX)'],
+                    $d['rows']->map(fn ($r) => [$r['date']->format('Y-m-d H:i'), $r['code'], $r['status'], $r['product'], $r['location'], $r['transfer'], $r['dispatched_by'], $r['received_by'], $r['cost'], $r['price']]),
+                    ['Units missing' => (string) $d['totals']['units'], 'Value lost (cost)' => $ugx($d['totals']['cost']), 'Loss rate' => $d['totals']['rate'] === null ? '—' : $d['totals']['rate'] . '%', 'Units sent' => (string) $d['totals']['sent']],
+                ];
+            })(),
+            'transfers' => (function () {
+                $d = $this->transfers();
+
+                return [
+                    ['Transfer', 'From', 'To', 'Dispatched', 'Dispatched by', 'Received', 'Received by', 'Hours', 'Sent', 'Received units', 'Missing', 'Status'],
+                    $d['rows']->map(fn ($r) => [$r['reference'], $r['from'], $r['to'], $r['dispatched_at']->format('Y-m-d H:i'), $r['dispatched_by'], $r['received_at']?->format('Y-m-d H:i'), $r['received_by'], $r['hours'], $r['sent'], $r['received'], $r['missing'], $r['status']->label()]),
+                    ['Transfers' => (string) $d['totals']['count'], 'Units sent' => (string) $d['totals']['units'], 'Average delivery' => $d['totals']['avg_hours'] === null ? '—' : $d['totals']['avg_hours'] . ' h', 'Arrived complete' => $d['totals']['full_rate'] === null ? '—' : $d['totals']['full_rate'] . '%'],
+                ];
+            })(),
+            'usage' => (function () {
+                $d = $this->usage();
+
+                return [
+                    ['Item', 'Product', 'Branch', 'Status', 'Clients (period)', 'Clients (all time)', 'First used', 'Last used'],
+                    $d['rows']->map(fn ($r) => [$r['code'], $r['product'], $r['location'], $r['status']?->label(), $r['clients'], $r['lifetime'], $r['first_at']->format('Y-m-d H:i'), $r['last_at']->format('Y-m-d H:i')]),
+                    ['Clients served' => (string) $d['totals']['clients'], 'Items used' => (string) $d['totals']['units'], 'Items finished' => (string) $d['totals']['finished'], 'Clients per item' => $d['totals']['per_unit'] === null ? '—' : (string) $d['totals']['per_unit']]
+                    + $d['byLocation']->filter(fn ($r) => $r['clients'] > 0)->mapWithKeys(fn ($r) => ['Clients – ' . $r['location'] => (string) $r['clients']])->all(),
+                ];
+            })(),
+            'compare' => (function () {
+                $d = $this->branchComparison();
+                $locs = $d['locations'];
+
+                return [
+                    ['Product', ...$locs->map(fn ($w) => $w->name . ' – customers per item')->all(), 'Average', 'Extra cost per customer (UGX)'],
+                    $d['rows']->map(fn ($r) => [$r['product'], ...$locs->map(fn ($w) => $r['cells'][$w->id]['per_fill'])->all(), $r['average'], $r['cost_gap']]),
+                    ['Products compared' => (string) $d['rows']->count(), 'Locations' => $locs->pluck('name')->join(', ')],
+                ];
+            })(),
+            'corrections' => (function () {
+                $rows = $this->corrections();
+
+                return [
+                    ['Date', 'Correction', 'Reference', 'Location', 'Units', 'By', 'Reason'],
+                    $rows->map(fn ($r) => [$r['date']->format('Y-m-d H:i'), $r['type'], $r['reference'], $r['location'], $r['units'], $r['by'], $r['reason']]),
+                    ['Corrections' => (string) $rows->count()],
+                ];
+            })(),
+            'value' => (function () use ($ugx) {
+                $d = $this->stockValue();
+
+                return [
+                    ['Location', 'Units in stock (sealed + in use)', 'Of which in use', 'Value at cost (UGX)', 'Value at selling price (UGX)'],
+                    $d['byLocation']->map(fn ($r) => [$r['location'], $r['units'], $r['in_use'], $r['cost'], $r['price']])
+                        ->push(['Total', $d['totals']['units'], $d['totals']['in_use'], $d['totals']['cost'], $d['totals']['price']])
+                        ->push(['In transit', $d['inTransit']['units'], null, $d['inTransit']['cost'], $d['inTransit']['price']]),
+                    ['Units in stock' => (string) $d['totals']['units'], 'Value at cost' => $ugx($d['totals']['cost']), 'Value at selling price' => $ugx($d['totals']['price'])],
+                ];
+            })(),
+            'emergency' => $this->emergencyTable(),
+            'requests' => $this->clientRequestTable(),
+            'alerts' => $this->alertTable(),
+            'stocktakes' => $this->stockTakeTable(),
+            'refills' => $this->refillTable(),
+            'activity' => $this->activityTable($action),
+            default => [
+                ['When', 'Unit', 'Product', 'Action', 'Location', 'By', 'Transfer'],
+                $this->movementsQuery($action)->limit(20000)->get()->map(fn ($s) => [
+                    $s->created_at->format('Y-m-d H:i'), $s->code, $s->product?->name, $s->action->label(), $s->warehouse?->name, $s->user?->name, $s->transfer?->reference,
+                ]),
+                $this->movementSummary()->filter(fn ($s) => $s['count'] > 0)->mapWithKeys(fn ($s) => [$s['action']->label() => (string) $s['count']])->all(),
+            ],
+        };
+    }
+
+    // ----------------------------------------------------- Emergency purchases
+
+    private function emergencyTable(): array
+    {
+        $rows = \App\Models\EmergencyPurchase::query()
+            ->with('warehouse:id,name', 'product:id,name', 'requester:id,name', 'approver:id,name', 'purchaser:id,name', 'supplier:id,name', 'submission')
+            ->whereIn('warehouse_id', $this->locationIds())
+            ->whereBetween('created_at', [$this->from, $this->to])
+            ->latest('id')->get();
+        $bought = $rows->whereNotNull('actual_amount')->where('status', '!=', \App\Models\EmergencyPurchase::OVER_LIMIT);
+        $ugx = fn ($v) => 'UGX ' . number_format((float) $v);
+
+        return [
+            ['Requested', 'Reference', 'Branch', 'Product', 'Packs', 'Reason', 'Status', 'Requested by', 'Approved by', 'Approved maximum', 'Bought by', 'Paid', 'Reference price', 'Above reference', 'Supplier', 'Receipt'],
+            $rows->map(fn ($p) => [
+                $p->created_at->format('Y-m-d H:i'), $p->reference, $p->warehouse?->name, $p->product?->name, $p->quantity_packs, $p->reason, $p->statusLabel(),
+                $p->requester?->name, $p->approver?->name, $p->approved_maximum, $p->purchaser?->name, $p->actual_amount, $p->reference_amount,
+                $p->variance() !== null && $p->variance() > 0 ? $p->variance() : null, $p->supplierName(),
+                $p->actual_amount === null ? null : ($p->missing_receipt ? 'Missing: ' . $p->missing_receipt_reason : 'Photo'),
+            ]),
+            [
+                'Requests' => (string) $rows->count(),
+                'Bought' => (string) $bought->count(),
+                'Paid in total' => $ugx($bought->sum('actual_amount')),
+                'Paid above reference price' => $ugx($bought->sum(fn ($p) => max(0, (float) $p->variance()))),
+                'Over the approved maximum' => (string) ($rows->whereNotNull('over_limit_approved_by')->count() + $rows->where('status', \App\Models\EmergencyPurchase::OVER_LIMIT)->count()),
+                'Without a receipt' => (string) $bought->where('missing_receipt', true)->count(),
+            ],
+        ];
+    }
+
+    // --------------------------------------------------------- Client requests
+
+    private function clientRequestTable(): array
+    {
+        $rows = \App\Models\ClientRequest::query()->with('warehouse:id,name', 'requester:id,name')
+            ->whereIn('warehouse_id', $this->locationIds())
+            ->whereBetween('created_at', [$this->from, $this->to])
+            ->latest('id')->get();
+        $collected = $rows->where('status', \App\Models\ClientRequest::COLLECTED);
+        $ugx = fn ($v) => 'UGX ' . number_format((float) $v);
+
+        return [
+            ['Requested', 'Reference', 'Branch', 'Client', 'Item', 'Qty', 'Status', 'Taken by', 'Quoted', 'Deposit', 'Cost to salon', 'Paid by client', 'Difference', 'Till receipt'],
+            $rows->map(fn ($r) => [
+                $r->created_at->format('Y-m-d H:i'), $r->reference, $r->warehouse?->name, $r->client_name, $r->item, $r->quantity, $r->statusLabel(),
+                $r->requester?->name, $r->quoted_price, (float) $r->deposit ?: null, $r->cost, $r->amount_paid, $r->difference(), $r->receipt_no,
+            ]),
+            [
+                'Requests' => (string) $rows->count(),
+                'Collected' => (string) $collected->count(),
+                'Waiting for the client' => (string) $rows->where('status', \App\Models\ClientRequest::ARRIVED)->count(),
+                'Paid by clients' => $ugx($collected->sum('amount_paid')),
+                'Cost to the salon' => $ugx($collected->sum('cost')),
+                'Not covered by the client' => $ugx($collected->sum(fn ($r) => max(0, -(float) $r->difference()))),
+            ],
+        ];
+    }
+
+    // --------------------------------------------------------------- Low stock
+
+    /** Alerts raised in the period, and any still open from before it. */
+    public function alertRows(): Collection
+    {
+        return \App\Models\StockAlert::query()->with('warehouse:id,name', 'product:id,name,base_uom')
+            ->whereIn('warehouse_id', $this->locationIds())
+            ->where(fn ($q) => $q->whereBetween('raised_at', [$this->from, $this->to])
+                ->orWhere(fn ($q) => $q->whereNull('cleared_at')->where('raised_at', '<', $this->from)))
+            ->orderByRaw('cleared_at IS NOT NULL')->latest('raised_at')->latest('id')->get();
+    }
+
+    private function alertTable(): array
+    {
+        $rows = $this->alertRows();
+        $f = fn ($a, $v) => $v === null ? null : \App\Support\Quantity::format((float) $v, $a->product?->baseUnit());
+
+        return [
+            ['Low since', 'Location', 'Product', 'Lowest level', 'Minimum', 'Minimum from', 'Emailed', 'Back above', 'Days low'],
+            $rows->map(fn ($a) => [
+                $a->raised_at->format('Y-m-d H:i'), $a->warehouse?->name, $a->product?->name, $f($a, $a->level_base), $f($a, $a->minimum_base),
+                $a->minimum_source === \App\Models\StockAlert::FROM_EXISTING_SYSTEM ? 'Existing system' : 'Product re-order level',
+                $a->emailed_at?->format('Y-m-d H:i'), $a->cleared_at?->format('Y-m-d H:i') ?? 'Still low',
+                (int) $a->raised_at->diffInDays($a->cleared_at ?? now()),
+            ]),
+            [
+                'Low now' => (string) $rows->whereNull('cleared_at')->count(),
+                'Raised in the period' => (string) $rows->filter(fn ($a) => $a->raised_at->gte($this->from))->count(),
+                'Back above in the period' => (string) $rows->filter(fn ($a) => $a->cleared_at?->between($this->from, $this->to))->count(),
+                'Locations affected' => (string) $rows->pluck('warehouse_id')->unique()->count(),
+            ],
+        ];
+    }
+
+    // ------------------------------------------------------------- Stock takes
+
+    private function stockTakeTable(): array
+    {
+        $rows = \App\Models\StockTake::query()->with('warehouse:id,name', 'counter:id,name', 'approver:id,name')
+            ->withCount(['lines', 'lines as differences_count' => fn ($q) => $q->where('delta_base', '!=', 0)])
+            ->whereIn('warehouse_id', $this->locationIds())
+            ->whereBetween('started_at', [$this->from, $this->to])
+            ->latest('started_at')->latest('id')->get();
+
+        return [
+            ['Started', 'Reference', 'Location', 'Status', 'Counted by', 'Sent for approval', 'Decided by', 'Decided', 'Products counted', 'With a difference', 'Note', 'Existing system'],
+            $rows->map(fn ($t) => [
+                $t->started_at->format('Y-m-d H:i'), $t->reference, $t->warehouse?->name, $t->statusLabel(), $t->counter?->name,
+                $t->submitted_at?->format('Y-m-d H:i'), $t->approver?->name, $t->approved_at?->format('Y-m-d H:i'),
+                $t->lines_count, $t->differences_count, $t->decision_note,
+                $t->status === \App\Models\StockTake::APPROVED ? ($t->needsRecount() ? 'Count again' : ucfirst($t->posting()?->status ?? 'pending')) : null,
+            ]),
+            [
+                'Stock takes' => (string) $rows->count(),
+                'Approved' => (string) $rows->where('status', \App\Models\StockTake::APPROVED)->count(),
+                'Waiting for approval' => (string) $rows->where('status', \App\Models\StockTake::SUBMITTED)->count(),
+                'Products with a difference' => (string) $rows->where('status', \App\Models\StockTake::APPROVED)->sum('differences_count'),
+            ],
+        ];
+    }
+
+    // ----------------------------------------------------------------- Refills
+
+    private function refillTable(): array
+    {
+        $rows = \App\Models\ItemRefill::query()->with('item:id,code,product_id', 'item.product:id,name,base_uom', 'source:id,code', 'warehouse:id,name', 'user:id,name')
+            ->whereIn('warehouse_id', $this->locationIds())
+            ->whereBetween('created_at', [$this->from, $this->to])
+            ->latest('id')->get();
+
+        return [
+            ['When', 'Item', 'Product', 'Location', 'Fill no.', 'How', 'Amount', 'From bulk item', 'By', 'Note'],
+            $rows->map(fn ($r) => [
+                $r->created_at->format('Y-m-d H:i'), $r->item?->code, $r->item?->product?->name, $r->warehouse?->name, $r->refill_no, $r->typeLabel(),
+                \App\Support\Quantity::format((float) $r->quantity_base, $r->item?->product?->baseUnit()), $r->source?->code, $r->user?->name, $r->note,
+            ]),
+            [
+                'Refills' => (string) $rows->count(),
+                'Repacked from bulk' => (string) $rows->where('type', \App\Models\ItemRefill::REPACK)->count(),
+                'Bought as refills' => (string) $rows->where('type', \App\Models\ItemRefill::PURCHASED)->count(),
+                'Items refilled' => (string) $rows->pluck('stock_item_id')->unique()->count(),
+            ],
+        ];
+    }
+
+    // ------------------------------------------------------------ Activity log
+
+    /**
+     * Everything done in the period. Super admins see it all (sign-ins and team
+     * changes have no location); branch admins see their branches and their own.
+     */
+    public function activityQuery(?string $kind = null)
+    {
+        $all = Branches::ids() === null && $this->warehouseId === null;
+
+        return \App\Models\ActivityLog::query()->with('user:id,name', 'warehouse:id,name')
+            ->whereBetween('occurred_at', [$this->from, $this->to])
+            ->when(! $all, fn ($q) => $q->where(fn ($q) => $q->whereIn('warehouse_id', $this->locationIds())
+                ->when($this->warehouseId === null, fn ($q) => $q->orWhere('user_id', auth()->id()))))
+            ->when($kind !== null && $kind !== '' && isset(\App\Models\ActivityLog::KINDS[$kind]), fn ($q) => $q->kind($kind))
+            ->latest('occurred_at')->latest('id');
+    }
+
+    /** @return Collection<string, int> entries per kind in the period */
+    public function activitySummary(): Collection
+    {
+        $counts = $this->activityQuery()->reorder()->toBase()
+            ->selectRaw("SUBSTR(action, 1, INSTR(action, '.') - 1) as kind, COUNT(*) as n")
+            ->groupBy('kind')->pluck('n', 'kind');
+
+        return collect(\App\Models\ActivityLog::KINDS)->keys()->mapWithKeys(fn ($k) => [$k => (int) ($counts[$k] ?? 0)]);
+    }
+
+    private function activityTable(?string $kind): array
+    {
+        $kinds = \App\Models\ActivityLog::KINDS;
+
+        return [
+            ['When', 'Who', 'Location', 'What', 'Description', 'Reference'],
+            $this->activityQuery($kind)->limit(20000)->get()->map(fn ($e) => [
+                $e->occurred_at->format('Y-m-d H:i:s'), $e->user?->name ?? 'System', $e->warehouse?->name, $e->kindLabel(), $e->description, $e->reference,
+            ]),
+            $this->activitySummary()->filter()->mapWithKeys(fn ($n, $k) => [$kinds[$k] => (string) $n])->all(),
+        ];
     }
 }

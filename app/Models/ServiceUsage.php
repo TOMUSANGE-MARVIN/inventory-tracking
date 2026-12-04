@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Models\Concerns\RecordsActivity;
 use App\Services\ExistingSystem\Postings;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -12,6 +13,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /** An item used on a service line: one usage event in the existing system. */
 class ServiceUsage extends Model
 {
+    use RecordsActivity;
+
     public const POSTED = 'posted';
 
     public const REVERSED = 'reversed';
@@ -65,5 +68,18 @@ class ServiceUsage extends Model
     public function posting(): ?OutboundTransaction
     {
         return OutboundTransaction::query()->where('type', Postings::SERVICE_USAGE)->where('natural_key', (string) $this->id)->first();
+    }
+
+    // ------------------------------------------------------------ Activity log
+
+    /** The booking scan itself is logged as a scan; only a reversal is logged here. */
+    protected function activityLogsCreation(): bool
+    {
+        return false;
+    }
+
+    protected function activityDescription(string $event): string
+    {
+        return __('Service usage reversed: :reason', ['reason' => $this->reversal_reason]);
     }
 }

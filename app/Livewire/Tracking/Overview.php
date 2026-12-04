@@ -81,6 +81,8 @@ class Overview extends Component
             'locations' => $warehouses->map(fn ($w) => ['name' => $w->name, 'units' => (int) ($inStockBy[$w->id] ?? 0)])->all(),
             'topProducts' => $this->topProducts(),
             'missing' => \App\Models\MissingItem::query()->open()->visible()->count(),
+            'lowStock' => Branches::scope(\App\Models\StockAlert::query())->open()->count(),
+            'clientWaiting' => Branches::scope(\App\Models\ClientRequest::query())->where('status', \App\Models\ClientRequest::ARRIVED)->count(),
             'inTransit' => Branches::scopeTransfers(Transfer::query())->with('fromWarehouse:id,name', 'toWarehouse:id,name')
                 ->where('status', TransferStatus::IN_TRANSIT)->oldest('dispatched_at')->limit(4)->get(),
             'flagged' => Branches::scopeTransfers(Transfer::query())->with('fromWarehouse:id,name', 'toWarehouse:id,name')

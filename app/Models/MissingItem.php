@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Models\Concerns\RecordsActivity;
 use App\Services\ExistingSystem\Postings;
 use App\Support\Branches;
 use Illuminate\Database\Eloquent\Builder;
@@ -13,6 +14,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /** Something that did not arrive on a transfer: a labelled unit, or packs a counted line came up short. */
 class MissingItem extends Model
 {
+    use RecordsActivity;
+
     public const OPEN = 'open';
 
     public const WRITTEN_OFF = 'written_off';
@@ -101,5 +104,19 @@ class MissingItem extends Model
     public function posting(): ?OutboundTransaction
     {
         return OutboundTransaction::query()->where('type', Postings::MISSING_CONFIRMATION)->where('natural_key', (string) $this->id)->first();
+    }
+
+    // ------------------------------------------------------------ Activity log
+
+    protected function activityReference(): ?string
+    {
+        return $this->label();
+    }
+
+    protected function activityDescription(string $event): string
+    {
+        return $event === 'created'
+            ? __('Not received: :what', ['what' => $this->label()])
+            : __('Missing :what: :decision', ['what' => $this->label(), 'decision' => $this->statusLabel()]);
     }
 }

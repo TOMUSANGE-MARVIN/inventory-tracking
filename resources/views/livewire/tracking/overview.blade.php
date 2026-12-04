@@ -142,6 +142,17 @@
                 </span>
             </a>
 
+            <div class="mt-2 grid grid-cols-2 gap-2">
+                <a href="{{ route('tracking.reports', ['tab' => 'alerts']) }}" wire:navigate class="rounded-xl p-3 {{ $lowStock ? 'bg-[#eb6834]/10' : 'bg-gray-50 dark:bg-gray-800/60' }}">
+                    <span class="block text-xl font-bold text-gray-900 dark:text-white leading-tight">{{ $lowStock }}</span>
+                    <span class="block text-xs text-gray-600 dark:text-gray-300">{{ __('Low stock') }}</span>
+                </a>
+                <a href="{{ route('tracking.client-requests') }}" wire:navigate class="rounded-xl p-3 {{ $clientWaiting ? 'bg-[#1baf7a]/10' : 'bg-gray-50 dark:bg-gray-800/60' }}">
+                    <span class="block text-xl font-bold text-gray-900 dark:text-white leading-tight">{{ $clientWaiting }}</span>
+                    <span class="block text-xs text-gray-600 dark:text-gray-300">{{ __('Client orders in') }}</span>
+                </a>
+            </div>
+
             <h3 class="mt-4 mb-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500">{{ __('In transit') }}</h3>
             <ul class="space-y-1.5 text-sm">
                 @forelse ($inTransit as $t)

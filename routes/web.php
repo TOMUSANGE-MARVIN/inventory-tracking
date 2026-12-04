@@ -159,6 +159,7 @@ Route::group(['prefix' => 'admin', 'middleware' => ['auth', 'auth.session', 'wor
         Route::livewire('/missing', App\Livewire\Tracking\Missing::class)->name('missing');
         Route::livewire('/emergency-purchases', App\Livewire\Tracking\EmergencyPurchases::class)->name('emergency');
         Route::livewire('/stock-takes', App\Livewire\Tracking\StockTakes::class)->name('stocktake');
+        Route::livewire('/client-requests', App\Livewire\Tracking\ClientRequests::class)->name('client-requests');
     });
 });
 

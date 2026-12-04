@@ -35,6 +35,11 @@ class ExistingSystemSync extends Command
             }
         }
 
+        // Fresh official levels: raise or clear low-stock alerts straight away.
+        if (in_array(($results['stock-levels'] ?? null)?->status, ['ok', 'partial'], true)) {
+            app(\App\Services\StockAlerts::class)->check();
+        }
+
         $this->table(['Resource', 'Status', 'Records', 'Problem'], collect($results)->map(fn ($state, $resource) => [
             $resource, $state->status, $state->records, (string) $state->error,
         ])->values()->all());

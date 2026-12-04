@@ -731,12 +731,15 @@ class StockTrackingService
                 'cost' => $product->cost ?? 0,
             ]);
         }
+
+        StockAlerts::touch($productId, $warehouseId);
     }
 
     /** @internal also used by ServiceUsages */
     public function removeStock(string $productId, int $warehouseId, int $qty, float $base): void
     {
         $this->stockRow($productId, $warehouseId)->decrementEach(['qty' => $qty, 'quantity_base' => $base]);
+        StockAlerts::touch($productId, $warehouseId);
     }
 
     /** A movement of a counted (QUANTITY-tracked) product: no item, just how many packs and how much. */

@@ -50,6 +50,25 @@ module scans ──► Postings ──► outbound_transactions ──(POST, eve
 | Screen | Settings → Existing system link (`/admin/integration`, super admin only) |
 | Settings | [config/existing_system.php](../config/existing_system.php) |
 
+## Module-only features
+
+None of these is sent to the existing system.
+
+- **Client requests** (`/admin/tracking/client-requests`) cover items a client asks for that the salon doesn't stock, such as earrings. A branch takes the request with the client's name, phone, the item, the price quoted and any deposit. It then marks the item ordered (optional), in (what the salon paid for it) and collected (what the client paid in total, and the till receipt number), or cancelled with a reason. The item never enters stock. The *Client requests* report shows, for each request, what the client paid against what the salon paid.
+- **Low-stock alerts.** An alert is raised when a product's level at a location falls to its minimum (see assumption 24), and clears once the level is back above it.
+  - Every stock change in the module checks straight away. So does every sync of their stock levels, and `stock-alerts:check` runs every 5 minutes.
+  - A new alert emails that location once. A daily summary (`stock-alerts:summary`, at `LOW_STOCK_SUMMARY_AT`, default 07:00) lists everything still low.
+  - Who gets the emails:
+    - the addresses in `LOW_STOCK_EMAILS`, and active super admins: every location
+    - the location's own email address, and that branch's active admins: their branch only
+  - Synced users have placeholder addresses, so they get no email until a real address is entered on the Team screen.
+  - Emails go through the queue, so production needs a queue worker (`php artisan queue:work`).
+  - Alerts also appear on the dashboard, in the notification bell and in the *Low stock* report.
+- **Activity log** (Reports → Activity log). Every scan, transfer, goods receipt, missing-item decision, service-usage reversal, emergency purchase, new supplier, stock take, client request, low-stock alert, correction, team change and sign-in is written once with who, where, when, and (for status changes) the values before and after. The log can't be changed or deleted. Branch admins see their branches and their own actions.
+- **Reports.** Each report has date and location filters and downloads to Excel or PDF: losses, transfers, usage, branch comparison, stock value, movements, corrections, emergency purchases, client requests, low stock, stock takes, refills and the activity log.
+
+Settings for these are in [config/tracking.php](../config/tracking.php).
+
 ## Assumptions to confirm with their developer
 
 1. **Authentication.** We assume OAuth 2 client credentials with the scopes listed in the config. A fixed token (`EXISTING_SYSTEM_TOKEN`) also works.
@@ -117,6 +136,9 @@ module scans ──► Postings ──► outbound_transactions ──(POST, eve
     - **Their stock changed since the count:** they answer 409 `CONFLICT_VERSION`. The module shows "count again", but it doesn't undo the module's own changes, because those match what was physically counted.
     - **Field names:** the workbook gives the rules, not these names.
 23. **Updates only.** `updated_since` isn't used yet. Every sync reads everything, which is fine at the current data size.
+24. **Minimum levels.** Low-stock alerts use `minimum_level` from their stock levels. Their mapping says it is branch-specific when there is one, otherwise the re-order level. A `null` or zero means no alert. If they report no level for a product at a location, the module falls back to the product's `reorder_level`. Between reads the module follows the level itself: their quantity, plus whatever the module has moved since that read. This works only if their quantity already includes our accepted postings when we read it.
+25. **Client-requested purchases have no endpoint.** These are items a client asked for that the salon doesn't stock. The client pays, so the item is neither stock nor a business cost, as their reply on accounts put it. Nothing is posted. The client's payment goes through their till as a normal sale, and the module keeps only the receipt number. If they want these in their system, we need an endpoint.
+26. **Their audit log.** Their proposed `int_audit_log` records API actions on their side. The module keeps its own activity log of what staff do in the module, and the two aren't linked. Each posting's correlation id in `integration_logs` is the way to match them up.
 
 ## Not built yet
 
