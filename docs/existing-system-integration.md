@@ -54,7 +54,8 @@ module scans ──► Postings ──► outbound_transactions ──(POST, eve
 6. **Cancellation version check.** The `If-Match` version isn't sent yet. We need to know where the dispatch version comes from.
 7. **Role mapping.** `existing_system.roles` is empty until we have their role list.
 8. **Staff sign-in.** Their API shares no usernames, emails or passwords. Synced users get a placeholder email and can't sign in until this is settled.
-9. **Updates only.** `updated_since` isn't used yet. Every sync reads everything, which is fine at the current data size.
+9. **Base quantities in postings.** Lines carry `pack_id`, `quantity_packs` and `quantity_base`. For labelled items, `quantity_base` is what is left in them. QUANTITY-tracked lines have no barcodes. Item disposals send `initial_quantity_base`, `configured_deductions_base` and `residual_quantity_base`, following their rule residual = initial − configured deductions. The workbook names the rule but not these field names.
+10. **Updates only.** `updated_since` isn't used yet. Every sync reads everything, which is fine at the current data size.
 
 ## Not built yet
 
@@ -63,4 +64,3 @@ module scans ──► Postings ──► outbound_transactions ──(POST, eve
 - Missing-item outcomes.
 - Emergency purchases and supplier submissions.
 - Stock-take adjustments.
-- Gram-based stock in the module's own screens (packs, base units, tracking modes).

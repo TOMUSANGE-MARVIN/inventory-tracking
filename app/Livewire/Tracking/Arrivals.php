@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Livewire\Tracking;
 
 use App\Models\Product;
+use App\Models\ProductPack;
 use App\Models\StockItem;
 use App\Services\StockTrackingService;
 use App\Support\Branches;
@@ -16,7 +17,9 @@ use Livewire\Component;
 use Throwable;
 
 /**
- * New stock: scan or pick what arrived, and every unit gets its own barcode label.
+ * New stock: scan or pick what arrived and say how many packs. Products tracked
+ * individually get a barcode label per pack; QUANTITY-tracked products (single-use
+ * consumables) are just counted.
  */
 #[Layout('layouts.app', ['plain' => true])]
 #[Title('Receive new stock')]
@@ -24,8 +27,11 @@ class Arrivals extends Component
 {
     public ?int $warehouseId = null;
 
-    /** @var array<string, int> units per product id */
+    /** @var array<string, int> packs per product id */
     public array $lines = [];
+
+    /** @var array<string, int> chosen pack size per product id (products with more than one) */
+    public array $packIds = [];
 
     public ?string $productId = null;
 
@@ -84,12 +90,12 @@ class Arrivals extends Component
     public function setLine(string $productId, int $qty): void
     {
         if ($qty <= 0) {
-            unset($this->lines[$productId]);
+            unset($this->lines[$productId], $this->packIds[$productId]);
 
             return;
         }
 
-        $this->lines[$productId] = min($qty, 500);
+        $this->lines[$productId] = min($qty, Product::query()->whereKey($productId)->value('tracking_mode') === Product::TRACK_QUANTITY ? 100000 : 500);
     }
 
     public function save(StockTrackingService $service): void
@@ -103,15 +109,22 @@ class Arrivals extends Component
         }
 
         try {
-            $items = DB::transaction(function () use ($service) {
+            $counted = 0;
+            $items = DB::transaction(function () use ($service, &$counted) {
                 $items = collect();
                 foreach ($this->lines as $productId => $qty) {
-                    $items = $items->merge($service->receiveArrival(Product::query()->findOrFail($productId), (int) $this->warehouseId, $qty, $this->batch ?: null, $this->note ?: null));
+                    $product = Product::query()->findOrFail($productId);
+                    $pack = isset($this->packIds[$productId]) ? ProductPack::query()->where('product_id', $productId)->find($this->packIds[$productId]) : null;
+                    $items = $items->merge($service->receiveArrival($product, (int) $this->warehouseId, $qty, $this->batch ?: null, $this->note ?: null, $pack));
+                    $counted += $product->isCounted() ? $qty : 0;
                 }
 
                 return $items;
             });
-            $message = trans_choice(':n unit recorded. Stick its barcode on it.|:n units recorded. Stick a barcode on each one.', $items->count(), ['n' => $items->count()]);
+            $message = collect([
+                $items->isNotEmpty() ? trans_choice(':n unit labelled. Stick its barcode on it.|:n units labelled. Stick a barcode on each one.', $items->count(), ['n' => $items->count()]) : null,
+                $counted > 0 ? trans_choice(':n counted pack added to stock (no labels).|:n counted packs added to stock (no labels).', $counted, ['n' => $counted]) : null,
+            ])->filter()->join(' ');
         } catch (Throwable $throwable) {
             $this->flash = ['type' => 'error', 'message' => $throwable->getMessage()];
 
@@ -120,7 +133,7 @@ class Arrivals extends Component
 
         $this->createdIds = $items->pluck('id')->all();
         $this->flash = ['type' => 'success', 'message' => $message];
-        $this->reset('lines', 'batch', 'note', 'productId', 'lastProductId');
+        $this->reset('lines', 'packIds', 'batch', 'note', 'productId', 'lastProductId');
     }
 
     public string $undoReason = '';
@@ -155,7 +168,8 @@ class Arrivals extends Component
         return view('livewire.tracking.arrivals', [
             'warehouses' => Branches::warehouses(),
             'products' => Product::query()->orderBy('name')->get(['id', 'name', 'code']),
-            'lineProducts' => Product::query()->whereIn('id', array_keys($this->lines))->get(['id', 'name', 'code'])->keyBy('id'),
+            'lineProducts' => Product::query()->with('packs')->whereIn('id', array_keys($this->lines))
+                ->get(['id', 'name', 'code', 'tracking_mode', 'base_uom', 'grams_per_unit'])->keyBy('id'),
             'created' => StockItem::query()->with('product:id,name')->whereIn('id', $this->createdIds)->orderBy('id')->get(),
         ]);
     }

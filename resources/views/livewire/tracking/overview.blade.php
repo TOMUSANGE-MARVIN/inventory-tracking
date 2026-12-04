@@ -205,11 +205,14 @@
                             <tr wire:key="ov-{{ $p->id }}" class="hover:bg-gray-50 dark:hover:bg-gray-800/50">
                                 <td class="px-4 sm:px-5 py-2.5 sticky left-0 bg-white dark:bg-gray-900 min-w-48">
                                     <a href="{{ route('tracking.history', ['product' => $p->id]) }}" wire:navigate class="font-medium text-gray-900 dark:text-white hover:text-primary-600">{{ $p->name }}</a>
-                                    <div class="text-xs text-gray-500">{{ $p->code }}</div>
+                                    <div class="text-xs text-gray-500">{{ $p->code }}@if ($p->isCounted()) · {{ __('counted') }}@endif</div>
                                 </td>
                                 @foreach ($warehouses as $w)
                                     @php($n = (int) ($qty[$p->id][$w->id] ?? 0))
-                                    <td @class(['px-3 py-2.5 text-right tabular-nums', 'text-gray-300 dark:text-gray-600' => $n === 0, 'text-gray-900 dark:text-gray-100 font-medium' => $n > 0])>{{ $n }}</td>
+                                    <td @class(['px-3 py-2.5 text-right tabular-nums', 'text-gray-300 dark:text-gray-600' => $n === 0, 'text-gray-900 dark:text-gray-100 font-medium' => $n > 0])>
+                                        {{ $n }}
+                                        @if ($n > 0 && $p->base_uom)<div class="text-[11px] font-normal text-gray-500 whitespace-nowrap">{{ \App\Support\Quantity::format($base[$p->id][$w->id] ?? 0, $p->baseUnit()) }}</div>@endif
+                                    </td>
                                 @endforeach
                                 <td class="px-4 sm:px-5 py-2.5 text-right tabular-nums text-gray-700 dark:text-gray-300">{{ (int) ($transitQty[$p->id] ?? 0) ?: '–' }}</td>
                             </tr>

@@ -195,6 +195,39 @@ class Product extends Model
     /**
      * @return BelongsTo<Category, $this>
      */
+    public const TRACK_INDIVIDUAL = 'individual';
+
+    public const TRACK_QUANTITY = 'quantity';
+
+    /** QUANTITY-tracked: counted in packs, no barcode per unit (e.g. nail tips, foils). */
+    public function isCounted(): bool
+    {
+        return $this->tracking_mode === self::TRACK_QUANTITY;
+    }
+
+    /** The unit stock is kept in: g, ml, pcs… */
+    public function baseUnit(): string
+    {
+        return $this->base_uom ?: 'pcs';
+    }
+
+    /** The pack used unless another is chosen: the default active pack, else the first active one. */
+    public function defaultPack(): ?ProductPack
+    {
+        $packs = $this->relationLoaded('packs') ? $this->packs : $this->packs()->get();
+        $active = $packs->where('is_active', true);
+
+        return $active->firstWhere('is_default', true) ?? $active->first();
+    }
+
+    /** Base amount in one pack: the given pack, the default pack, or 1 for products without pack sizes. */
+    public function netQuantity(?ProductPack $pack = null): float
+    {
+        $pack ??= $this->defaultPack();
+
+        return (float) ($pack?->net_quantity ?? $this->grams_per_unit ?? 1) ?: 1.0;
+    }
+
     /** Pack sizes from the existing system (net quantity in base units). */
     public function packs(): HasMany
     {

@@ -54,18 +54,24 @@ class TrackingReports
             ->whereBetween('created_at', [$this->from, $this->to])
             ->latest('created_at')
             ->get()
-            ->map(fn (StockScan $s) => [
-                'date' => $s->created_at,
-                'code' => $s->code,
-                'product' => $s->product?->name,
-                'location' => $s->warehouse?->name,
-                'transfer' => $s->transfer?->reference,
-                'transfer_id' => $s->transfer_id,
-                'dispatched_by' => $s->transfer?->dispatcher?->name,
-                'received_by' => $s->user?->name,
-                'cost' => (float) ($s->product?->cost ?? 0),
-                'price' => (float) ($s->product?->price ?? 0),
-            ]);
+            ->map(function (StockScan $s) {
+                // A labelled unit is one row; a counted line short on arrival is one row of N packs.
+                $units = $s->stock_item_id ? 1 : (int) $s->quantity;
+
+                return [
+                    'date' => $s->created_at,
+                    'code' => $s->code ?? __(':n packs (counted)', ['n' => $units]),
+                    'product' => $s->product?->name,
+                    'location' => $s->warehouse?->name,
+                    'transfer' => $s->transfer?->reference,
+                    'transfer_id' => $s->transfer_id,
+                    'dispatched_by' => $s->transfer?->dispatcher?->name,
+                    'received_by' => $s->user?->name,
+                    'units' => $units,
+                    'cost' => $units * (float) ($s->product?->cost ?? 0),
+                    'price' => $units * (float) ($s->product?->price ?? 0),
+                ];
+            });
     }
 
     public function losses(): array
@@ -79,7 +85,7 @@ class TrackingReports
             ->where('transfers.status', '!=', TransferStatus::CANCELLED->value)
             ->whereIn('transfers.to_warehouse_id', $this->locationIds())
             ->whereBetween('stock_scans.created_at', [$this->from, $this->to])
-            ->selectRaw('transfers.to_warehouse_id as wid, COUNT(*) as n')
+            ->selectRaw('transfers.to_warehouse_id as wid, SUM(CASE WHEN stock_scans.stock_item_id IS NULL THEN stock_scans.quantity ELSE 1 END) as n')
             ->groupBy('wid')
             ->pluck('n', 'wid');
 
@@ -89,16 +95,16 @@ class TrackingReports
             return [
                 'location' => $w->name,
                 'sent' => (int) ($sent[$w->id] ?? 0),
-                'units' => $lost->count(),
+                'units' => $lost->sum('units'),
                 'cost' => $lost->sum('cost'),
                 'price' => $lost->sum('price'),
-                'rate' => ($sent[$w->id] ?? 0) > 0 ? round($lost->count() / $sent[$w->id] * 100, 1) : null,
+                'rate' => ($sent[$w->id] ?? 0) > 0 ? round($lost->sum('units') / $sent[$w->id] * 100, 1) : null,
             ];
         })->filter(fn ($r) => $r['sent'] > 0 || $r['units'] > 0)->sortByDesc('units')->values();
 
         $byProduct = $rows->groupBy('product')->map(fn ($g, $name) => [
             'product' => $name,
-            'units' => $g->count(),
+            'units' => $g->sum('units'),
             'cost' => $g->sum('cost'),
             'price' => $g->sum('price'),
         ])->sortByDesc('cost')->values();
@@ -108,11 +114,11 @@ class TrackingReports
             'byLocation' => $byLocation,
             'byProduct' => $byProduct,
             'totals' => [
-                'units' => $rows->count(),
+                'units' => $rows->sum('units'),
                 'cost' => $rows->sum('cost'),
                 'price' => $rows->sum('price'),
                 'sent' => (int) $sent->sum(),
-                'rate' => $sent->sum() > 0 ? round($rows->count() / $sent->sum() * 100, 1) : null,
+                'rate' => $sent->sum() > 0 ? round($rows->sum('units') / $sent->sum() * 100, 1) : null,
                 'transfers' => $rows->pluck('transfer_id')->filter()->unique()->count(),
             ],
         ];

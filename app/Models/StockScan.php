@@ -17,6 +17,7 @@ class StockScan extends Model
         'transfer_id',
         'action',
         'quantity',
+        'quantity_base',
         'code',
         'user_id',
         'station',
@@ -27,6 +28,7 @@ class StockScan extends Model
     {
         return [
             'action' => ScanAction::class,
+            'quantity_base' => 'decimal:3',
         ];
     }
 

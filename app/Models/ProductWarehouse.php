@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\Pivot;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Override;
 
 /**
  * @property int                             $id
@@ -67,7 +68,7 @@ class ProductWarehouse extends Pivot
      */
     protected $fillable = [
         'product_id', 'warehouse_id',
-        'qty', 'price', 'cost', 'old_price', 'stock_alert',
+        'qty', 'quantity_base', 'price', 'cost', 'old_price', 'stock_alert',
         'is_discount', 'discount_date', 'is_ecommerce',
     ];
 
@@ -76,7 +77,7 @@ class ProductWarehouse extends Pivot
      *
      * @return array<string, string>
      */
-    #[\Override]
+    #[Override]
     protected function casts(): array
     {
         return [
@@ -86,7 +87,7 @@ class ProductWarehouse extends Pivot
     }
 
     /**
-     * @return \Illuminate\Database\Eloquent\Relations\BelongsTo<\App\Models\Product, $this>
+     * @return BelongsTo<Product, $this>
      */
     public function product(): BelongsTo
     {
@@ -94,7 +95,7 @@ class ProductWarehouse extends Pivot
     }
 
     /**
-     * @return \Illuminate\Database\Eloquent\Relations\BelongsTo<\App\Models\Warehouse, $this>
+     * @return BelongsTo<Warehouse, $this>
      */
     public function warehouse(): BelongsTo
     {
@@ -102,7 +103,7 @@ class ProductWarehouse extends Pivot
     }
 
     /**
-     * @return \Illuminate\Database\Eloquent\Relations\HasMany<\App\Models\Movement, $this>
+     * @return HasMany<Movement, $this>
      */
     public function productMovements(): HasMany
     {

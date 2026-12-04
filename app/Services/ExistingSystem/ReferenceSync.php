@@ -217,8 +217,9 @@ class ReferenceSync
                 'is_active' => (bool) ($pack['is_active'] ?? true),
             ]);
         }
+        // A pack size they no longer list is kept (labelled items may be of it) but no longer offered.
         ProductPack::query()->where('product_id', $product->id)
-            ->whereNotIn('external_id', $packs->pluck('pack_id')->map(fn ($p) => (string) $p))->delete();
+            ->whereNotIn('external_id', $packs->pluck('pack_id')->map(fn ($p) => (string) $p))->update(['is_active' => false]);
 
         // Their barcodes are the truth: a barcode moves to the product they say it belongs to.
         $barcodes = collect($tracking['manufacturer_barcodes'] ?? [])->map(fn ($b) => trim((string) $b))->filter()->unique();

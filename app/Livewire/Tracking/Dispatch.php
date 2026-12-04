@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Livewire\Tracking;
 
+use App\Models\Product;
 use App\Models\Warehouse;
 use App\Services\StockTrackingService;
 use App\Support\Branches;
@@ -25,6 +26,9 @@ class Dispatch extends Component
     /** @var array<int, array{code:string, product:string}> units keyed by item id */
     public array $items = [];
 
+    /** @var array<string, int> packs of counted (QUANTITY-tracked) products, per product id */
+    public array $counted = [];
+
     public string $note = '';
 
     public ?array $flash = null;
@@ -42,6 +46,7 @@ class Dispatch extends Component
 
         // Items are only valid for the location they were scanned at.
         $this->items = [];
+        $this->counted = [];
     }
 
     public function scanned(string $code, StockTrackingService $service): void
@@ -49,7 +54,15 @@ class Dispatch extends Component
         $item = $service->findItem($code);
 
         if (! $item) {
-            $this->flash = ['type' => 'error', 'message' => $service->findProduct($code)
+            $product = $service->findProduct($code);
+
+            if ($product?->isCounted()) {
+                $this->setCounted((string) $product->id, ($this->counted[$product->id] ?? 0) + 1, $service);
+
+                return;
+            }
+
+            $this->flash = ['type' => 'error', 'message' => $product
                 ? __('That is the product barcode. Scan the item\'s own SP- label instead.')
                 : __('No item found for code :code', ['code' => $code])];
 
@@ -74,6 +87,36 @@ class Dispatch extends Component
         $this->flash = ['type' => 'success', 'message' => __('Added :code – :name', ['code' => $item->code, 'name' => $item->product->name])];
     }
 
+    /** Set how many packs of a counted product go (0 removes it), up to what the location holds. */
+    public function setCounted(string $productId, int $packs, StockTrackingService $service): void
+    {
+        $product = Product::query()->find($productId);
+
+        if (! $product?->isCounted()) {
+            return;
+        }
+
+        if ($packs <= 0) {
+            unset($this->counted[$productId]);
+
+            return;
+        }
+
+        $available = $service->countedAvailable($product, (int) $this->fromWarehouseId)['packs'];
+
+        if ($available <= 0) {
+            unset($this->counted[$productId]);
+            $this->flash = ['type' => 'error', 'message' => __('No :name at this location.', ['name' => $product->name])];
+
+            return;
+        }
+
+        $this->counted[$productId] = min($packs, $available);
+        $this->flash = $packs > $available
+            ? ['type' => 'warning', 'message' => __('Only :n of :name at this location.', ['n' => $available, 'name' => $product->name])]
+            : ['type' => 'success', 'message' => __(':name – :n', ['name' => $product->name, 'n' => $this->counted[$productId]])];
+    }
+
     public function remove(int $itemId): void
     {
         unset($this->items[$itemId]);
@@ -85,7 +128,7 @@ class Dispatch extends Component
         Branches::authorize((int) $this->fromWarehouseId);
 
         try {
-            $transfer = $service->dispatch((int) $this->fromWarehouseId, (int) $this->toWarehouseId, array_keys($this->items), $this->note ?: null);
+            $transfer = $service->dispatch((int) $this->fromWarehouseId, (int) $this->toWarehouseId, array_keys($this->items), $this->note ?: null, $this->counted);
         } catch (Throwable $throwable) {
             $this->flash = ['type' => 'error', 'message' => $throwable->getMessage()];
 
@@ -103,6 +146,7 @@ class Dispatch extends Component
             'fromWarehouses' => Branches::warehouses(),
             'warehouses' => Warehouse::query()->orderBy('id')->get(['id', 'name']),
             'grouped' => collect($this->items)->map(fn ($i, $id) => $i + ['id' => $id])->groupBy('product'),
+            'countedProducts' => Product::query()->with('packs')->whereIn('id', array_keys($this->counted))->get()->keyBy('id'),
         ]);
     }
 }

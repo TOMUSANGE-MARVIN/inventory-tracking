@@ -8,6 +8,7 @@ use App\Enums\ItemStatus;
 use App\Enums\ScanAction;
 use App\Enums\TransferStatus;
 use App\Models\Product;
+use App\Models\ProductPack;
 use App\Models\ProductWarehouse;
 use App\Models\StockCorrection;
 use App\Models\StockItem;
@@ -23,10 +24,14 @@ use Illuminate\Support\Str;
 use RuntimeException;
 
 /**
- * Item-level stock tracking. Every unit gets its own label when it arrives;
- * scanning that label moves it between locations, so the system always knows
- * which location each unit is at. Per-location quantities in product_warehouse
- * are kept in step so the rest of the app keeps working.
+ * Item-level stock tracking. Every pack of an INDIVIDUAL-tracked product gets
+ * its own label when it arrives; scanning that label moves it between
+ * locations, so the system always knows where each one is. QUANTITY-tracked
+ * products (single-use consumables) are counted in packs instead.
+ *
+ * Per-location stock in product_warehouse is kept in step in two measures:
+ * qty (units/packs, which the rest of the app uses) and quantity_base (grams,
+ * ml or pieces, which the existing system uses).
  */
 class StockTrackingService
 {
@@ -47,37 +52,60 @@ class StockTrackingService
     }
 
     /**
-     * New stock arriving at a location: create one labelled item per unit.
+     * New stock arriving at a location, in packs: one labelled item per pack,
+     * or for a QUANTITY-tracked product just the count (no labels).
      *
-     * @return Collection<int, StockItem>
+     * @return Collection<int, StockItem> the labelled items (none for a counted product)
      */
-    public function receiveArrival(Product $product, int $warehouseId, int $qty, ?string $batch = null, ?string $note = null): Collection
+    public function receiveArrival(Product $product, int $warehouseId, int $qty, ?string $batch = null, ?string $note = null, ?ProductPack $pack = null): Collection
     {
-        if ($qty < 1 || $qty > 500) {
-            throw new RuntimeException(__('Enter a quantity between 1 and 500.'));
+        $max = $product->isCounted() ? 100000 : 500;
+        if ($qty < 1 || $qty > $max) {
+            throw new RuntimeException(__('Enter a quantity between 1 and :max.', ['max' => number_format($max)]));
         }
 
-        return DB::transaction(function () use ($product, $warehouseId, $qty, $batch, $note): Collection {
+        if ($pack && $pack->product_id !== $product->id) {
+            throw new RuntimeException(__('That pack size belongs to another product.'));
+        }
+
+        $pack ??= $product->defaultPack();
+        $net = $product->netQuantity($pack);
+
+        return DB::transaction(function () use ($product, $warehouseId, $qty, $batch, $note, $pack, $net): Collection {
             $items = collect();
 
-            for ($i = 0; $i < $qty; $i++) {
-                $item = StockItem::query()->create([
-                    'product_id' => $product->id,
-                    'warehouse_id' => $warehouseId,
-                    'status' => ItemStatus::IN_STOCK,
-                    'batch' => $batch,
-                ]);
-                $item->update(['code' => 'SP-' . str_pad((string) $item->id, 6, '0', STR_PAD_LEFT)]);
+            if ($product->isCounted()) {
+                $this->logCounted($product->id, $warehouseId, ScanAction::RECEIVED_STOCK, $qty, $qty * $net, null, $note);
+            } else {
+                for ($i = 0; $i < $qty; $i++) {
+                    $item = StockItem::query()->create([
+                        'product_id' => $product->id,
+                        'pack_id' => $pack?->id,
+                        'initial_quantity' => $net,
+                        'warehouse_id' => $warehouseId,
+                        'status' => ItemStatus::IN_STOCK,
+                        'batch' => $batch,
+                    ]);
+                    $item->update(['code' => 'SP-' . str_pad((string) $item->id, 6, '0', STR_PAD_LEFT)]);
 
-                $this->log($item, $warehouseId, ScanAction::RECEIVED_STOCK, null, $note);
-                $items->push($item);
+                    $this->log($item, $warehouseId, ScanAction::RECEIVED_STOCK, null, $note);
+                    $items->push($item);
+                }
             }
 
-            $this->addStock($product->id, $warehouseId, $qty);
+            $this->addStock($product->id, $warehouseId, $qty, $qty * $net);
             Product::query()->whereKey($product->id)->increment('quantity', $qty);
 
             return $items;
         });
+    }
+
+    /** Packs of a counted product available at a location, and their base amount. */
+    public function countedAvailable(Product $product, int $warehouseId): array
+    {
+        $row = $this->stockRow($product->id, $warehouseId)->first(['qty', 'quantity_base']);
+
+        return ['packs' => (int) ($row->qty ?? 0), 'base' => (float) ($row->quantity_base ?? 0)];
     }
 
     /**
@@ -94,30 +122,51 @@ class StockTrackingService
         }
     }
 
-    /** @param array<int> $itemIds the units scanned for dispatch */
-    public function dispatch(int $fromWarehouseId, int $toWarehouseId, array $itemIds, ?string $note = null): Transfer
+    /**
+     * @param array<int>         $itemIds the labelled units scanned for dispatch
+     * @param array<string, int> $counted packs of QUANTITY-tracked products, per product id
+     */
+    public function dispatch(int $fromWarehouseId, int $toWarehouseId, array $itemIds, ?string $note = null, array $counted = []): Transfer
     {
         if ($fromWarehouseId === $toWarehouseId) {
             throw new RuntimeException(__('Source and destination must be different.'));
         }
 
-        if ($itemIds === []) {
+        $counted = array_filter($counted, fn ($packs) => (int) $packs > 0);
+
+        if ($itemIds === [] && $counted === []) {
             throw new RuntimeException(__('Scan at least one item before dispatching.'));
         }
 
-        return DB::transaction(function () use ($fromWarehouseId, $toWarehouseId, $itemIds, $note): Transfer {
+        return DB::transaction(function () use ($fromWarehouseId, $toWarehouseId, $itemIds, $note, $counted): Transfer {
             $items = StockItem::query()->with('product')->whereIn('id', array_unique($itemIds))->lockForUpdate()->get();
             $items->each(fn (StockItem $item) => $this->assertDispatchable($item, $fromWarehouseId));
+
+            // Counted lines: whole packs of the default size, taken from what the location holds.
+            $countedLines = collect($counted)->map(function ($packs, $productId) use ($fromWarehouseId) {
+                $product = Product::query()->findOrFail($productId);
+                if (! $product->isCounted()) {
+                    throw new RuntimeException(__(':name has a barcode on every unit – scan each one.', ['name' => $product->name]));
+                }
+                $pack = $product->defaultPack();
+                $base = (int) $packs * $product->netQuantity($pack);
+                $row = $this->stockRow($product->id, $fromWarehouseId)->lockForUpdate()->first(['qty', 'quantity_base']);
+                if ((int) $packs > (int) ($row->qty ?? 0) || $base > (float) ($row->quantity_base ?? 0) + 0.0005) {
+                    throw new RuntimeException(__('Only :n of :name at this location.', ['n' => (int) ($row->qty ?? 0), 'name' => $product->name]));
+                }
+
+                return ['product' => $product, 'pack' => $pack, 'packs' => (int) $packs, 'base' => $base];
+            });
 
             $transfer = Transfer::query()->create([
                 'reference' => 'TRF-' . now()->format('ymd') . '-' . Str::upper(Str::random(4)),
                 'from_warehouse_id' => $fromWarehouseId,
                 'to_warehouse_id' => $toWarehouseId,
-                'item' => $items->pluck('product_id')->unique()->count(),
-                'total_qty' => $items->count(),
+                'item' => $items->pluck('product_id')->unique()->count() + $countedLines->count(),
+                'total_qty' => $items->count() + $countedLines->sum('packs'),
                 'total_tax' => 0,
-                'total_cost' => $items->sum(fn ($i) => $i->product->cost),
-                'total_amount' => $items->sum(fn ($i) => $i->product->price),
+                'total_cost' => $items->sum(fn ($i) => $i->product->cost) + $countedLines->sum(fn ($l) => $l['packs'] * $l['product']->cost),
+                'total_amount' => $items->sum(fn ($i) => $i->product->price) + $countedLines->sum(fn ($l) => $l['packs'] * $l['product']->price),
                 'status' => TransferStatus::IN_TRANSIT,
                 'note' => $note,
                 'dispatched_by' => auth()->id(),
@@ -125,17 +174,33 @@ class StockTrackingService
             ]);
 
             foreach ($items->groupBy('product_id') as $productId => $group) {
+                $fromStock = $group->where('status', ItemStatus::IN_STOCK);
+
                 TransferDetails::query()->create([
                     'transfer_id' => $transfer->id,
                     'product_id' => $productId,
                     'warehouse_id' => $toWarehouseId,
                     'quantity' => $group->count(),
+                    'quantity_base' => $fromStock->sum(fn (StockItem $i) => $i->remainingQuantity()),
                 ]);
 
-                $fromStock = $group->where('status', ItemStatus::IN_STOCK)->count();
-                if ($fromStock > 0) {
-                    $this->stockRow($productId, $fromWarehouseId)->decrement('qty', $fromStock);
+                if ($fromStock->isNotEmpty()) {
+                    $this->removeStock($productId, $fromWarehouseId, $fromStock->count(), $fromStock->sum(fn (StockItem $i) => $i->remainingQuantity()));
                 }
+            }
+
+            foreach ($countedLines as $line) {
+                TransferDetails::query()->create([
+                    'transfer_id' => $transfer->id,
+                    'product_id' => $line['product']->id,
+                    'warehouse_id' => $toWarehouseId,
+                    'quantity' => $line['packs'],
+                    'is_counted' => true,
+                    'pack_id' => $line['pack']?->id,
+                    'quantity_base' => $line['base'],
+                ]);
+                $this->removeStock($line['product']->id, $fromWarehouseId, $line['packs'], $line['base']);
+                $this->logCounted($line['product']->id, $fromWarehouseId, ScanAction::DISPATCHED, $line['packs'], $line['base'], $transfer->id);
             }
 
             // Empty refillable containers travel too, but they are not stock.
@@ -157,15 +222,18 @@ class StockTrackingService
      * The destination scans items in. Scanned items are placed at the destination;
      * anything on the transfer that was not scanned is marked missing.
      *
-     * @param array<int> $scannedItemIds units scanned in
+     * Counted lines are received by count; packs not counted in are missing.
+     *
+     * @param array<int>      $scannedItemIds units scanned in
+     * @param array<int, int> $countedPacks   packs counted in, per counted transfer line id (a line left out: none arrived)
      */
-    public function receive(Transfer $transfer, array $scannedItemIds, ?string $note = null): Transfer
+    public function receive(Transfer $transfer, array $scannedItemIds, ?string $note = null, array $countedPacks = []): Transfer
     {
         if ($transfer->status !== TransferStatus::IN_TRANSIT) {
             throw new RuntimeException(__('This transfer has already been received.'));
         }
 
-        return DB::transaction(function () use ($transfer, $scannedItemIds, $note): Transfer {
+        return DB::transaction(function () use ($transfer, $scannedItemIds, $note, $countedPacks): Transfer {
             $to = $transfer->to_warehouse_id;
             $items = $transfer->items()->lockForUpdate()->get();
             $received = $items->whereIn('id', $scannedItemIds);
@@ -190,15 +258,33 @@ class StockTrackingService
             }
 
             foreach ($received->whereNotIn('id', $empties)->groupBy('product_id') as $productId => $group) {
-                $this->addStock($productId, $to, $group->count());
+                $this->addStock($productId, $to, $group->count(), $group->sum(fn (StockItem $i) => $i->remainingQuantity()));
             }
 
-            foreach ($transfer->transferDetails as $detail) {
-                $detail->update(['received_quantity' => $received->where('product_id', $detail->product_id)->count()]);
+            $countedShort = false;
+            foreach ($transfer->transferDetails()->get() as $detail) {
+                if (! $detail->is_counted) {
+                    $detail->update(['received_quantity' => $received->where('product_id', $detail->product_id)->count()]);
+
+                    continue;
+                }
+
+                $got = max(0, min((int) ($countedPacks[$detail->id] ?? 0), (int) $detail->quantity));
+                $short = (int) $detail->quantity - $got;
+                $detail->update(['received_quantity' => $got]);
+
+                if ($got > 0) {
+                    $this->addStock($detail->product_id, $to, $got, $got * $detail->netPerPack());
+                    $this->logCounted($detail->product_id, $to, ScanAction::RECEIVED_TRANSFER, $got, $got * $detail->netPerPack(), $transfer->id);
+                }
+                if ($short > 0) {
+                    $countedShort = true;
+                    $this->logCounted($detail->product_id, $to, ScanAction::MARKED_MISSING, $short, $short * $detail->netPerPack(), $transfer->id);
+                }
             }
 
             $transfer->update([
-                'status' => $missing->isEmpty() ? TransferStatus::RECEIVED : TransferStatus::DISCREPANCY,
+                'status' => $missing->isEmpty() && ! $countedShort ? TransferStatus::RECEIVED : TransferStatus::DISCREPANCY,
                 'received_by' => auth()->id(),
                 'received_at' => now(),
                 'note' => trim(($transfer->note ?? '') . "\n" . ($note ?? '')) ?: null,
@@ -235,17 +321,21 @@ class StockTrackingService
 
         return DB::transaction(function () use ($item, $action, $to, $note): StockItem {
             // An opened item still counts as the branch's stock until it is used to completion.
-            if (in_array($action, [ScanAction::DISPOSED, ScanAction::RETURNED_FOR_REFILL], true)) {
-                $this->stockRow($item->product_id, $item->warehouse_id)->decrement('qty');
-                Product::query()->whereKey($item->product_id)->decrement('quantity');
+            if ($action === ScanAction::IN_USE) {
+                $item->update(['status' => $to]);
+                $this->log($item, $item->warehouse_id, $action, null, $note);
+
+                return $item;
             }
 
-            $item->update(['status' => $to]);
-            $this->log($item, $item->warehouse_id, $action, null, $note);
+            // Finished: services have already deducted what they used; what is left is written off.
+            $leftover = $item->remainingQuantity();
+            $this->removeStock($item->product_id, $item->warehouse_id, 1, $leftover);
+            Product::query()->whereKey($item->product_id)->decrement('quantity');
 
-            if (in_array($action, [ScanAction::DISPOSED, ScanAction::RETURNED_FOR_REFILL], true)) {
-                $this->postings()->itemFinished($item, $action);
-            }
+            $item->update(['status' => $to, 'used_quantity' => $item->initial_quantity]);
+            $this->log($item, $item->warehouse_id, $action, null, $note, base: $leftover);
+            $this->postings()->itemFinished($item, $action, $leftover);
 
             return $item;
         });
@@ -299,8 +389,9 @@ class StockTrackingService
         }
 
         return DB::transaction(function () use ($item, $note): StockItem {
-            $item->update(['status' => ItemStatus::IN_STOCK, 'refill_count' => $item->refill_count + 1]);
-            $this->addStock($item->product_id, $item->warehouse_id, 1);
+            // Filled again to its pack size: a new fill, nothing used of it yet.
+            $item->update(['status' => ItemStatus::IN_STOCK, 'refill_count' => $item->refill_count + 1, 'used_quantity' => 0]);
+            $this->addStock($item->product_id, $item->warehouse_id, 1, (float) $item->initial_quantity);
             Product::query()->whereKey($item->product_id)->increment('quantity');
             $this->log($item, $item->warehouse_id, ScanAction::REFILLED, null, $note);
             $this->postings()->itemRefilled($item);
@@ -380,7 +471,7 @@ class StockTrackingService
             $byProduct = $items->groupBy('product_id');
 
             foreach ($byProduct as $productId => $group) {
-                $this->stockRow($productId, $warehouseId)->decrement('qty', $group->count());
+                $this->removeStock($productId, $warehouseId, $group->count(), $group->sum(fn (StockItem $i) => (float) $i->initial_quantity));
                 Product::query()->whereKey($productId)->decrement('quantity', $group->count());
             }
 
@@ -434,7 +525,12 @@ class StockTrackingService
             }
 
             foreach ($items->filter(fn ($i) => (bool) $i->pivot->from_stock)->groupBy('product_id') as $productId => $group) {
-                $this->addStock($productId, $from, $group->count());
+                $this->addStock($productId, $from, $group->count(), $group->sum(fn (StockItem $i) => $i->remainingQuantity()));
+            }
+
+            foreach ($transfer->transferDetails()->where('is_counted', true)->get() as $detail) {
+                $this->addStock($detail->product_id, $from, (int) $detail->quantity, (float) $detail->quantity_base);
+                $this->logCounted($detail->product_id, $from, ScanAction::DISPATCH_CANCELLED, (int) $detail->quantity, (float) $detail->quantity_base, $transfer->id, trim($reason));
             }
 
             $transfer->update([
@@ -476,10 +572,10 @@ class StockTrackingService
             ->where('warehouse_id', $warehouseId);
     }
 
-    private function addStock(string $productId, int $warehouseId, int $qty): void
+    private function addStock(string $productId, int $warehouseId, int $qty, float $base): void
     {
         // ProductWarehouse is a Pivot (no usable key on new instances), so update by query.
-        $updated = $this->stockRow($productId, $warehouseId)->increment('qty', $qty);
+        $updated = $this->stockRow($productId, $warehouseId)->incrementEach(['qty' => $qty, 'quantity_base' => $base]);
 
         if ($updated === 0) {
             $product = Product::query()->find($productId, ['price', 'cost']);
@@ -488,13 +584,35 @@ class StockTrackingService
                 'product_id' => $productId,
                 'warehouse_id' => $warehouseId,
                 'qty' => $qty,
+                'quantity_base' => $base,
                 'price' => $product->price ?? 0,
                 'cost' => $product->cost ?? 0,
             ]);
         }
     }
 
-    private function log(StockItem $item, int $warehouseId, ScanAction $action, ?string $transferId = null, ?string $note = null, int $quantity = 1): StockScan
+    private function removeStock(string $productId, int $warehouseId, int $qty, float $base): void
+    {
+        $this->stockRow($productId, $warehouseId)->decrementEach(['qty' => $qty, 'quantity_base' => $base]);
+    }
+
+    /** A movement of a counted (QUANTITY-tracked) product: no item, just how many packs and how much. */
+    private function logCounted(string $productId, int $warehouseId, ScanAction $action, int $packs, float $base, ?string $transferId = null, ?string $note = null): StockScan
+    {
+        return StockScan::query()->create([
+            'product_id' => $productId,
+            'warehouse_id' => $warehouseId,
+            'transfer_id' => $transferId,
+            'action' => $action,
+            'quantity' => $packs,
+            'quantity_base' => $base,
+            'user_id' => auth()->id(),
+            'station' => auth()->user()?->station,
+            'note' => $note,
+        ]);
+    }
+
+    private function log(StockItem $item, int $warehouseId, ScanAction $action, ?string $transferId = null, ?string $note = null, int $quantity = 1, ?float $base = null): StockScan
     {
         return StockScan::query()->create([
             'product_id' => $item->product_id,
@@ -503,6 +621,8 @@ class StockTrackingService
             'transfer_id' => $transferId,
             'action' => $action,
             'quantity' => $quantity,
+            // Client scans move nothing; every other record moves the item with what is in it.
+            'quantity_base' => $base ?? ($action === ScanAction::SERVED_CLIENT ? null : $item->remainingQuantity()),
             'code' => $item->code,
             'user_id' => auth()->id(),
             'station' => auth()->user()?->station,

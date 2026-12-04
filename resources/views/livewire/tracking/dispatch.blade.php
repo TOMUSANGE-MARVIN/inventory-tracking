@@ -30,7 +30,7 @@
 
             <div class="panel p-4 space-y-3">
                 <h3 class="font-semibold text-gray-900 dark:text-white">{{ __('To dispatch') }}
-                    <span class="text-sm font-normal text-gray-500">({{ count($items) }} {{ __('units') }})</span></h3>
+                    <span class="text-sm font-normal text-gray-500">({{ count($items) }} {{ __('units') }}@if ($counted) · {{ array_sum($counted) }} {{ __('counted packs') }}@endif)</span></h3>
 
                 {{-- Units, grouped by product --}}
                 @foreach ($grouped as $product => $group)
@@ -49,14 +49,28 @@
                     </div>
                 @endforeach
 
-                @if (empty($items))
-                    <p class="py-6 text-center text-sm text-gray-500">{{ __('Scan the barcode on each unit you are sending.') }}</p>
+                {{-- Counted products: no labels, just how many packs --}}
+                @foreach ($counted as $pid => $n)
+                    @php($cp = $countedProducts[$pid] ?? null)
+                    <div wire:key="cnt-{{ $pid }}" class="flex items-center gap-2 rounded-xl border border-dashed border-amber-300 dark:border-amber-700 p-3">
+                        <span class="flex-1 min-w-0 text-sm">
+                            <span class="font-medium text-gray-900 dark:text-white">{{ $cp?->name }}</span>
+                            <span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800">{{ __('Counted') }}</span>
+                            @if ($cp)<span class="block text-xs text-gray-500">{{ $n }} × {{ \App\Support\Quantity::format($cp->netQuantity(), $cp->baseUnit()) }} = {{ \App\Support\Quantity::format($n * $cp->netQuantity(), $cp->baseUnit()) }}</span>@endif
+                        </span>
+                        <input type="number" min="0" inputmode="numeric" value="{{ $n }}" wire:change="setCounted('{{ $pid }}', $event.target.value)" aria-label="{{ __('Packs') }}" class="form-field w-20 py-1 text-center">
+                        <button type="button" wire:click="setCounted('{{ $pid }}', 0)" class="text-gray-400 hover:text-red-600" title="{{ __('Remove') }}"><i class="fas fa-times"></i></button>
+                    </div>
+                @endforeach
+
+                @if (empty($items) && empty($counted))
+                    <p class="py-6 text-center text-sm text-gray-500">{{ __('Scan the barcode on each unit you are sending. For counted products, scan the product barcode and set how many packs.') }}</p>
                 @endif
 
                 <textarea wire:model="note" rows="2" placeholder="{{ __('Note (optional)') }}" class="w-full form-field"></textarea>
 
                 <button type="button" wire:click="dispatchTransfer" wire:loading.attr="disabled"
-                    @disabled(empty($items) || ! $toWarehouseId)
+                    @disabled((empty($items) && empty($counted)) || ! $toWarehouseId)
                     class="btn-primary w-full">
                     <i class="fas fa-truck"></i>{{ __('Dispatch – mark as in transit') }}
                 </button>

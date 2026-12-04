@@ -244,7 +244,7 @@ it('renders every tracking page', function (string $route, string $text) {
 })->with([
     ['dashboard', 'Units by location'],
     ['tracking.overview', 'Stock by location'],
-    ['tracking.arrivals', 'Quantity = number of items'],
+    ['tracking.arrivals', 'Quantity = number of packs'],
     ['tracking.transfers', 'New dispatch'],
     ['tracking.dispatch', 'Scan barcode / QR code'],
     ['tracking.station', 'Open (put into use)'],

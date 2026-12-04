@@ -23,6 +23,9 @@ class Receive extends Component
     /** @var array<int> ids of items scanned in so far */
     public array $scannedIds = [];
 
+    /** @var array<int, int> packs counted in, per counted transfer line id (QUANTITY-tracked products) */
+    public array $countedPacks = [];
+
     public string $note = '';
 
     public string $cancelReason = '';
@@ -39,6 +42,11 @@ class Receive extends Component
 
         if ($transfer->status !== TransferStatus::IN_TRANSIT) {
             $this->scannedIds = $transfer->items()->wherePivotNotNull('received_at')->pluck('stock_items.id')->all();
+        }
+
+        // Counted lines start at what was sent; the branch lowers a line if fewer arrived.
+        foreach ($transfer->transferDetails()->where('is_counted', true)->get() as $line) {
+            $this->countedPacks[$line->id] = (int) ($transfer->status === TransferStatus::IN_TRANSIT ? $line->quantity : $line->received_quantity);
         }
     }
 
@@ -73,7 +81,7 @@ class Receive extends Component
         abort_unless(Branches::canReceiveAt($this->transfer->to_warehouse_id), 403, __('Only the receiving branch can confirm this delivery.'));
 
         try {
-            $service->receive($this->transfer, $this->scannedIds, $this->note ?: null);
+            $service->receive($this->transfer, $this->scannedIds, $this->note ?: null, array_map('intval', $this->countedPacks));
         } catch (Throwable $throwable) {
             $this->flash = ['type' => 'error', 'message' => $throwable->getMessage()];
 
@@ -121,6 +129,7 @@ class Receive extends Component
 
         return view('livewire.tracking.receive', [
             'groups' => $units->groupBy('product.name'),
+            'countedLines' => $this->transfer->transferDetails()->with('product:id,name,base_uom')->where('is_counted', true)->get(),
             // Only the receiving branch scans a transfer in.
             'open' => $this->transfer->status === TransferStatus::IN_TRANSIT && Branches::canReceiveAt($this->transfer->to_warehouse_id),
             'awaitingBranch' => $this->transfer->status === TransferStatus::IN_TRANSIT && ! Branches::canReceiveAt($this->transfer->to_warehouse_id),

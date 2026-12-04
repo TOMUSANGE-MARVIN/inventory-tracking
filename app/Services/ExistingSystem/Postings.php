@@ -7,9 +7,11 @@ namespace App\Services\ExistingSystem;
 use App\Enums\ScanAction;
 use App\Models\OutboundTransaction;
 use App\Models\Product;
+use App\Models\ProductPack;
 use App\Models\StockItem;
 use App\Models\StockScan;
 use App\Models\Transfer;
+use App\Models\TransferDetails;
 use App\Models\TransferRequest;
 use App\Models\Warehouse;
 use Illuminate\Support\Collection;
@@ -55,9 +57,10 @@ class Postings
             'to_branch_id' => Locations::forPosting($transfer->toWarehouse),
             'dispatched_at' => $transfer->dispatched_at?->toIso8601String(),
             'actor_user_id' => $this->actor(),
-            'lines' => $this->lines($items->reject($isEmpty), fn ($productId) => [
-                'line_id' => $requestLines?->get($productId)?->external_id,
-            ]),
+            'lines' => [
+                ...$this->lines($items->reject($isEmpty), fn ($productId) => ['line_id' => $requestLines?->get($productId)?->external_id]),
+                ...$this->countedLines($transfer, 'quantity', fn ($productId) => ['line_id' => $requestLines?->get($productId)?->external_id]),
+            ],
             // Empty refillable containers travelling for refill: not stock, listed for traceability.
             'empty_containers' => $this->lines($items->filter($isEmpty)),
         ]);
@@ -78,8 +81,8 @@ class Postings
             'to_branch_id' => Locations::forPosting($transfer->toWarehouse),
             'received_at' => $transfer->received_at?->toIso8601String(),
             'actor_user_id' => $this->actor(),
-            'lines' => $this->lines($received->reject($isEmpty)),
-            'missing' => $this->lines($missing->reject($isEmpty)),
+            'lines' => [...$this->lines($received->reject($isEmpty)), ...$this->countedLines($transfer, 'received')],
+            'missing' => [...$this->lines($missing->reject($isEmpty)), ...$this->countedLines($transfer, 'missing')],
             'empty_containers' => $this->lines($received->filter($isEmpty)),
             'missing_empty_containers' => $this->lines($missing->filter($isEmpty)),
         ], dependsOn: $this->dispatchOf($transfer));
@@ -95,8 +98,12 @@ class Postings
         ], dependsOn: $this->dispatchOf($transfer));
     }
 
-    /** An item in use was used to completion: thrown away, or emptied to wait for a refill. */
-    public function itemFinished(StockItem $item, ScanAction $action): void
+    /**
+     * An item in use was used to completion: thrown away, or emptied to wait
+     * for a refill. Their rule: residual = initial − configured deductions;
+     * the residual is written off (or back) on their side.
+     */
+    public function itemFinished(StockItem $item, ScanAction $action, float $residual): void
     {
         $cycle = $item->refill_count + 1; // the first fill is cycle 1, each refill starts a new one
 
@@ -106,7 +113,9 @@ class Postings
             'product_id' => $this->productExternalId($item->product_id),
             'location' => Locations::forPosting(Warehouse::query()->find($item->warehouse_id)),
             'outcome' => $action === ScanAction::DISPOSED ? 'FINISHED_DISPOSED' : 'FINISHED_NEEDS_REFILL',
-            'initial_quantity_base' => $this->decimal($item->product?->grams_per_unit),
+            'initial_quantity_base' => $this->decimal($item->initial_quantity),
+            'configured_deductions_base' => $this->decimal((float) $item->initial_quantity - $residual),
+            'residual_quantity_base' => $this->decimal($residual),
             'customers_served' => $this->customersSinceLastFill($item),
             'finished_at' => now()->toIso8601String(),
             'actor_user_id' => $this->actor(),
@@ -120,7 +129,8 @@ class Postings
             'refill_no' => $item->refill_count,
             'product_id' => $this->productExternalId($item->product_id),
             'location' => Locations::forPosting(Warehouse::query()->find($item->warehouse_id)),
-            'quantity_base' => $this->decimal($item->product?->grams_per_unit),
+            'pack_id' => $this->packExternalId($item->pack_id),
+            'quantity_base' => $this->decimal($item->initial_quantity),
             'refilled_at' => now()->toIso8601String(),
             'actor_user_id' => $this->actor(),
         ]);
@@ -149,23 +159,59 @@ class Postings
     }
 
     /**
-     * One line per product: units (packs), the same in base units, and which barcodes.
+     * One line per product and pack size: packs, what is in them in base units,
+     * and which barcodes.
      *
      * @param (callable(string): array)|null $extra more fields per product line
      */
     private function lines(Collection $items, ?callable $extra = null): array
     {
-        return $items->groupBy('product_id')->map(function (Collection $group, $productId) use ($extra) {
-            $product = Product::withTrashed()->find($productId, ['id', 'external_id', 'grams_per_unit']);
-            $packs = $group->count();
+        return $items->groupBy(fn (StockItem $i) => $i->product_id . '|' . $i->pack_id)->map(function (Collection $group) use ($extra) {
+            $first = $group->first();
 
             return [
-                'product_id' => $product?->external_id === null ? null : (ctype_digit($product->external_id) ? (int) $product->external_id : $product->external_id),
-                'quantity_packs' => $packs,
-                'quantity_base' => $product?->grams_per_unit === null ? null : $this->decimal($packs * (float) $product->grams_per_unit),
+                'product_id' => $this->productExternalId($first->product_id),
+                'pack_id' => $this->packExternalId($first->pack_id),
+                'quantity_packs' => $group->count(),
+                'quantity_base' => $this->decimal($group->sum(fn (StockItem $i) => $i->remainingQuantity())),
                 'item_barcodes' => $group->pluck('code')->sort()->values()->all(),
-            ] + ($extra ? $extra($productId) : []);
+            ] + ($extra ? $extra($first->product_id) : []);
         })->values()->all();
+    }
+
+    /**
+     * Lines of QUANTITY-tracked products (no barcodes) on a transfer.
+     *
+     * @param 'quantity'|'received'|'missing' $which packs sent, counted in, or short
+     * @param (callable(string): array)|null  $extra
+     */
+    private function countedLines(Transfer $transfer, string $which, ?callable $extra = null): array
+    {
+        return $transfer->transferDetails()->where('is_counted', true)->get()
+            ->map(function (TransferDetails $d) use ($which, $extra) {
+                $packs = match ($which) {
+                    'received' => (int) $d->received_quantity,
+                    'missing' => (int) $d->quantity - (int) $d->received_quantity,
+                    default => (int) $d->quantity,
+                };
+
+                return [
+                    'product_id' => $this->productExternalId($d->product_id),
+                    'pack_id' => $this->packExternalId($d->pack_id),
+                    'quantity_packs' => $packs,
+                    'quantity_base' => $this->decimal($packs * $d->netPerPack()),
+                    'item_barcodes' => [],
+                ] + ($extra ? $extra($d->product_id) : []);
+            })
+            ->filter(fn (array $line) => $line['quantity_packs'] > 0)
+            ->values()->all();
+    }
+
+    private function packExternalId(?int $packId): int|string|null
+    {
+        $id = $packId ? ProductPack::query()->whereKey($packId)->value('external_id') : null;
+
+        return $id !== null && ctype_digit((string) $id) ? (int) $id : $id;
     }
 
     private function productExternalId(string $productId): int|string|null

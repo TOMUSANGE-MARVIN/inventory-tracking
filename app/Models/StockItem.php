@@ -14,6 +14,9 @@ class StockItem extends Model
     protected $fillable = [
         'code',
         'product_id',
+        'pack_id',
+        'initial_quantity',
+        'used_quantity',
         'warehouse_id',
         'status',
         'refill_count',
@@ -25,7 +28,24 @@ class StockItem extends Model
     {
         return [
             'status' => ItemStatus::class,
+            'initial_quantity' => 'decimal:3',
+            'used_quantity' => 'decimal:3',
         ];
+    }
+
+    public function pack(): BelongsTo
+    {
+        return $this->belongsTo(ProductPack::class);
+    }
+
+    /**
+     * What is left in it, in the product's base unit. used_quantity grows as
+     * services deduct from it; when it is finished, the leftover is written
+     * off and it counts as fully used (until a refill starts a new fill).
+     */
+    public function remainingQuantity(): float
+    {
+        return max(0.0, (float) $this->initial_quantity - (float) $this->used_quantity);
     }
 
     public function product(): BelongsTo

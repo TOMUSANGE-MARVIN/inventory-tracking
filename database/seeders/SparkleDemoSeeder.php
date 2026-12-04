@@ -8,6 +8,7 @@ use App\Models\Category;
 use App\Models\Currency;
 use App\Models\Language;
 use App\Models\Product;
+use App\Models\ProductPack;
 use App\Models\Setting;
 use App\Models\User;
 use App\Models\Warehouse;
@@ -98,7 +99,12 @@ class SparkleDemoSeeder extends Seeder
             ['Nails', 'Gel Nail Polish – Red', '8809557560041', 'bottle', 25000, 120],
             ['Nails', 'Gel Nail Polish – Nude', '8809557560058', 'bottle', 25000, 120],
             ['Nails', 'Acetone Remover 1L', 'SPK-0003', 'bottle', 18000, 70],
+            // Single-use: counted in packs, no label per unit.
+            ['Nails', 'Nail Tips (pack of 500)', 'SPK-0004', 'pack', 30000, 40],
         ];
+
+        // QUANTITY-tracked products: counted, not labelled.
+        $counted = ['SPK-0004'];
 
         // Refillable: drums/jerrycans and the acetone refill bottle go back for a refill when empty.
         $refillable = ['6001067004516', '6001067004523', 'SPK-0003'];
@@ -115,6 +121,17 @@ class SparkleDemoSeeder extends Seeder
 
             $id = (string) Str::uuid();
 
+            // Pack size from the name (e.g. "5L" → 5,000 ml); products without one are counted in pieces.
+            [$baseUom, $net] = match (true) {
+                $code === 'SPK-0004' => ['pcs', 500.0],
+                (bool) preg_match('/(\d+(?:\.\d+)?)\s*(ml|l|kg|g)\b/i', $name, $m) => match (strtolower($m[2])) {
+                    'l' => ['ml', (float) $m[1] * 1000],
+                    'kg' => ['g', (float) $m[1] * 1000],
+                    default => [strtolower($m[2]), (float) $m[1]],
+                },
+                default => ['pcs', 1.0],
+            };
+
             DB::table('products')->insert([
                 'id' => $id,
                 'name' => $name,
@@ -122,6 +139,9 @@ class SparkleDemoSeeder extends Seeder
                 'category_id' => $categories[$category]->id,
                 'unit' => $unit,
                 'is_refillable' => in_array($code, $refillable, true),
+                'tracking_mode' => in_array($code, $counted, true) ? Product::TRACK_QUANTITY : Product::TRACK_INDIVIDUAL,
+                'base_uom' => $baseUom,
+                'grams_per_unit' => $net,
                 'price' => $price,
                 'cost' => (int) ($price * 0.7),
                 'quantity' => 0,
@@ -130,6 +150,14 @@ class SparkleDemoSeeder extends Seeder
                 'slug' => Str::slug($name) . '-' . $id,
                 'created_at' => now(),
                 'updated_at' => now(),
+            ]);
+
+            ProductPack::query()->create([
+                'external_id' => 'DEMO-' . $code,
+                'product_id' => $id,
+                'package_type' => ucfirst($unit),
+                'net_quantity' => $net,
+                'is_default' => true,
             ]);
 
             // Opening stock at head office, one labelled item per unit, dated before the demo activity window.

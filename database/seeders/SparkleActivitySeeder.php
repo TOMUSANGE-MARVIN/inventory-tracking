@@ -53,15 +53,22 @@ class SparkleActivitySeeder extends Seeder
                     if (count($ids) > 3 && mt_rand(1, 6) === 1) {
                         array_pop($ids);
                     }
-                    $tracking->receive($t, $ids);
+                    // Counted packs arrive as sent.
+                    $tracking->receive($t, $ids, null, $t->transferDetails()->where('is_counted', true)->pluck('quantity', 'id')->all());
                 }));
 
             // Head Office sends one or two branches a top-up.
             foreach ($branches->random(mt_rand(1, 2)) as $branch) {
                 $ids = StockItem::query()->where('warehouse_id', $hq->id)->where('status', ItemStatus::IN_STOCK)
                     ->inRandomOrder()->limit(mt_rand(2, 12))->pluck('id')->all();
-                if ($ids) {
-                    $this->at($day, 11, fn () => $tracking->dispatch($hq->id, $branch->id, $ids));
+                // Now and then a few packs of a counted product go too.
+                $counted = $products->filter->isCounted()
+                    ->filter(fn (Product $p) => $tracking->countedAvailable($p, $hq->id)['packs'] >= 2)
+                    ->mapWithKeys(fn (Product $p) => [$p->id => mt_rand(1, 2)])
+                    ->when(mt_rand(1, 3) !== 1, fn ($c) => collect())
+                    ->all();
+                if ($ids || $counted) {
+                    $this->at($day, 11, fn () => $tracking->dispatch($hq->id, $branch->id, $ids, null, $counted));
                 }
             }
 

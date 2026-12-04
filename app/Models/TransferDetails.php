@@ -43,8 +43,27 @@ class TransferDetails extends Model
         'product_id',
         'warehouse_id',
         'quantity',
+        'is_counted',
+        'pack_id',
+        'quantity_base',
         'received_quantity',
     ];
+
+    protected function casts(): array
+    {
+        return ['is_counted' => 'boolean', 'quantity_base' => 'decimal:3'];
+    }
+
+    public function pack(): BelongsTo
+    {
+        return $this->belongsTo(ProductPack::class);
+    }
+
+    /** Base amount per pack on this line. */
+    public function netPerPack(): float
+    {
+        return $this->quantity > 0 ? (float) $this->quantity_base / $this->quantity : 0.0;
+    }
 
     /**
      * @return BelongsTo<Product, $this>

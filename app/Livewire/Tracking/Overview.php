@@ -12,6 +12,7 @@ use App\Models\ProductWarehouse;
 use App\Models\StockItem;
 use App\Models\StockScan;
 use App\Models\Transfer;
+use App\Models\TransferDetails;
 use App\Support\Branches;
 use Carbon\CarbonPeriod;
 use Illuminate\Support\Carbon;
@@ -92,7 +93,9 @@ class Overview extends Component
     /** @return array<string, array<string, int>> counts[action][Y-m-d] since $from */
     private function dailyCounts(Carbon $from): array
     {
+        // Labelled units only: these figures follow the units-in-stock count.
         $rows = Branches::scope(StockScan::query())
+            ->whereNotNull('stock_item_id')
             ->where('created_at', '>=', $from)
             ->selectRaw('action, DATE(created_at) as day, COUNT(*) as n')
             ->groupBy('action', 'day')
@@ -177,7 +180,7 @@ class Overview extends Component
 
     private function today(): array
     {
-        $counts = Branches::scope(StockScan::query())->whereDate('created_at', today())
+        $counts = Branches::scope(StockScan::query())->whereNotNull('stock_item_id')->whereDate('created_at', today())
             ->selectRaw('action, COUNT(*) as n')->groupBy('action')->pluck('n', 'action');
 
         return collect([
@@ -208,18 +211,25 @@ class Overview extends Component
                 ->where('name', 'like', "%{$this->search}%")
                 ->orWhere('code', 'like', "%{$this->search}%")))
             ->orderBy('name')
-            ->get(['id', 'name', 'code']);
+            ->get(['id', 'name', 'code', 'base_uom', 'tracking_mode']);
 
-        $qty = Branches::scope(ProductWarehouse::query())
+        $rows = Branches::scope(ProductWarehouse::query())
             ->whereIn('product_id', $products->pluck('id'))
-            ->get(['product_id', 'warehouse_id', 'qty'])
-            ->groupBy('product_id')
-            ->map(fn ($rows) => $rows->pluck('qty', 'warehouse_id'));
+            ->get(['product_id', 'warehouse_id', 'qty', 'quantity_base'])
+            ->groupBy('product_id');
+        $qty = $rows->map(fn ($r) => $r->pluck('qty', 'warehouse_id'));
+        $base = $rows->map(fn ($r) => $r->pluck('quantity_base', 'warehouse_id'));
 
+        // Labelled units travelling, plus counted packs on their way.
         $transitIds = Branches::scopeTransfers(Transfer::query())->where('status', TransferStatus::IN_TRANSIT)->pluck('id');
         $transitQty = StockItem::query()->whereIn('transfer_id', $transitIds)
             ->selectRaw('product_id, COUNT(*) as n')->groupBy('product_id')->pluck('n', 'product_id');
+        TransferDetails::query()->whereIn('transfer_id', $transitIds)->where('is_counted', true)
+            ->selectRaw('product_id, SUM(quantity) as n')->groupBy('product_id')->pluck('n', 'product_id')
+            ->each(function ($n, $productId) use ($transitQty) {
+                $transitQty[$productId] = (int) ($transitQty[$productId] ?? 0) + (int) $n;
+            });
 
-        return ['products' => $products, 'qty' => $qty, 'transitQty' => $transitQty];
+        return ['products' => $products, 'qty' => $qty, 'base' => $base, 'transitQty' => $transitQty];
     }
 }

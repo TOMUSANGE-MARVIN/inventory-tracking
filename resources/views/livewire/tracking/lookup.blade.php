@@ -23,6 +23,13 @@
                         <div>
                             <div class="font-mono text-lg font-semibold text-gray-900 dark:text-gray-100">{{ $item->code }}</div>
                             <div class="text-gray-700 dark:text-gray-300">{{ $item->product?->name }}</div>
+                            @if ($item->initial_quantity !== null)
+                                @php $unit = $item->product?->baseUnit(); @endphp
+                                <div class="text-xs text-gray-500">
+                                    {{ $item->pack?->label() ?? \App\Support\Quantity::format($item->initial_quantity, $unit) }}
+                                    · {{ __(':left left', ['left' => \App\Support\Quantity::format($item->remainingQuantity(), $unit)]) }}
+                                </div>
+                            @endif
                             @if ($item->batch)
                                 <div class="text-xs text-gray-500">{{ __('Batch') }} {{ $item->batch }}</div>
                             @endif

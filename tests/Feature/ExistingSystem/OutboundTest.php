@@ -149,7 +149,7 @@ it('never queues the same event twice', function () {
     $this->tracking->serveClient($item, 1);
     $this->tracking->finish($item->fresh());
 
-    app(Postings::class)->itemFinished($item->fresh(), App\Enums\ScanAction::RETURNED_FOR_REFILL);
+    app(Postings::class)->itemFinished($item->fresh(), App\Enums\ScanAction::RETURNED_FOR_REFILL, 0.0);
 
     expect(OutboundTransaction::query()->where('type', Postings::ITEM_DISPOSAL)->count())->toBe(1);
 });

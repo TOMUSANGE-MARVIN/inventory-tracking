@@ -14,7 +14,13 @@ class ProductPack extends Model
 
     protected function casts(): array
     {
-        return ['is_default' => 'boolean', 'is_active' => 'boolean'];
+        return ['is_default' => 'boolean', 'is_active' => 'boolean', 'net_quantity' => 'decimal:3'];
+    }
+
+    /** e.g. "Bottle · 1 L" */
+    public function label(): string
+    {
+        return trim(($this->package_type ?: __('Pack')) . ' · ' . \App\Support\Quantity::format((float) $this->net_quantity, $this->product?->baseUnit()));
     }
 
     public function product(): BelongsTo

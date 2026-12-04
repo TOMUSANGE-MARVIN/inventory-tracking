@@ -29,7 +29,8 @@
 
             <div class="panel p-4 space-y-3">
                 <h3 class="font-semibold text-gray-900 dark:text-gray-100">{{ __('Items on this transfer') }}
-                    <span class="text-sm font-normal text-gray-500">({{ count($scannedIds) }} / {{ $transfer->total_qty }} {{ __('received') }})</span></h3>
+                    @php($gotTotal = count($scannedIds) + array_sum(array_map('intval', $countedPacks)))
+                    <span class="text-sm font-normal text-gray-500">({{ $gotTotal }} / {{ $transfer->total_qty }} {{ __('received') }})</span></h3>
 
                 @foreach ($groups as $product => $items)
                     @php($got = $items->whereIn('id', $scannedIds)->count())
@@ -52,13 +53,32 @@
                     </div>
                 @endforeach
 
+                {{-- Counted products: say how many packs arrived --}}
+                @foreach ($countedLines as $line)
+                    @php($got = (int) ($countedPacks[$line->id] ?? 0))
+                    <div wire:key="rc-{{ $line->id }}" class="border-b dark:border-gray-700 pb-2 flex items-center justify-between gap-3">
+                        <span class="text-sm min-w-0">
+                            <span class="font-medium text-gray-900 dark:text-gray-100">{{ $line->product?->name }}</span>
+                            <span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800">{{ __('Counted') }}</span>
+                            <span class="block text-xs text-gray-500">{{ __(':n packs sent', ['n' => $line->quantity]) }} · {{ \App\Support\Quantity::format($line->quantity_base, $line->product?->baseUnit()) }}</span>
+                        </span>
+                        @if ($open)
+                            <label class="flex items-center gap-2 text-xs text-gray-500 shrink-0">{{ __('Arrived') }}
+                                <input type="number" min="0" max="{{ $line->quantity }}" inputmode="numeric" wire:model.live="countedPacks.{{ $line->id }}" class="form-field w-20 py-1 text-center">
+                            </label>
+                        @else
+                            <span @class(['text-sm font-medium shrink-0', 'text-green-600' => $got === (int) $line->quantity, 'text-red-600' => $got < (int) $line->quantity])>{{ $got }} / {{ $line->quantity }}</span>
+                        @endif
+                    </div>
+                @endforeach
+
                 @if ($open)
                     <textarea wire:model="note" rows="2" placeholder="{{ __('Note, e.g. reason for a missing item (optional)') }}" class="w-full form-field"></textarea>
                     <button type="button" wire:click="confirm" wire:loading.attr="disabled"
                         class="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-lg bg-[#1baf7a] text-white font-semibold hover:bg-[#169a6b]">
                         <i class="fas fa-check"></i>{{ __('Confirm receipt') }}
-                        @if (count($scannedIds) < $transfer->total_qty)
-                            – {{ $transfer->total_qty - count($scannedIds) }} {{ __('will be marked missing') }}
+                        @if ($gotTotal < $transfer->total_qty)
+                            – {{ $transfer->total_qty - $gotTotal }} {{ __('will be marked missing') }}
                         @endif
                     </button>
                 @endif

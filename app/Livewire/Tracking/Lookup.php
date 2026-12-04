@@ -103,7 +103,7 @@ class Lookup extends Component
         abort_if(Gate::denies('transfer_access'), 403);
 
         $item = $this->code !== ''
-            ? StockItem::query()->with('product', 'warehouse', 'transfer.toWarehouse')->where('code', $this->code)->first()
+            ? StockItem::query()->with('product', 'pack.product', 'warehouse', 'transfer.toWarehouse')->where('code', $this->code)->first()
             : null;
 
         // The code can also arrive in the URL, so check visibility here too.

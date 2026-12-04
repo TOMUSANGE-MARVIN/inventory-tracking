@@ -42,7 +42,9 @@ class Labels extends Component
             ->get();
 
         return view('livewire.tracking.labels', [
-            'products' => Product::query()->orderBy('name')->get(['id', 'name']),
+            // Counted (QUANTITY-tracked) products have no unit labels.
+            'products' => Product::query()->where(fn ($q) => $q->whereNull('tracking_mode')->orWhere('tracking_mode', '!=', Product::TRACK_QUANTITY))
+                ->orderBy('name')->get(['id', 'name']),
             'warehouses' => Branches::warehouses(),
             'items' => $items,
         ]);

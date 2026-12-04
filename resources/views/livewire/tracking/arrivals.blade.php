@@ -17,25 +17,47 @@
 
                 <div class="flex items-baseline justify-between gap-2">
                     <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Items') }}</span>
-                    <span class="text-xs text-gray-500">{{ __('Quantity = number of items') }}</span>
+                    <span class="text-xs text-gray-500">{{ __('Quantity = number of packs') }}</span>
                 </div>
 
                 {{-- Scanning adds the product; staff only adjust the quantity. Latest scan on top. --}}
                 <ul class="divide-y divide-gray-100 dark:divide-gray-800 rounded-xl border border-gray-200 dark:border-gray-800">
                     @forelse (array_reverse($lines, true) as $pid => $n)
+                        @php
+                            $lp = $lineProducts[$pid] ?? null;
+                            $activePacks = $lp?->packs->where('is_active', true)->values() ?? collect();
+                            $chosen = $activePacks->firstWhere('id', (int) ($packIds[$pid] ?? 0)) ?? $lp?->defaultPack();
+                        @endphp
                         <li wire:key="line-{{ $pid }}" @class(['flex items-center gap-2 px-3 py-2.5', 'bg-primary-50/60 dark:bg-primary-900/20' => $pid === $lastProductId])>
                             <span class="flex-1 min-w-0">
-                                <span class="block text-sm font-medium text-gray-900 dark:text-white truncate">{{ $lineProducts[$pid]?->name }}</span>
-                                <span class="block font-mono text-[11px] text-gray-500 truncate">{{ $lineProducts[$pid]?->code }}</span>
+                                <span class="flex items-center gap-1.5">
+                                    <span class="text-sm font-medium text-gray-900 dark:text-white truncate">{{ $lp?->name }}</span>
+                                    @if ($lp?->isCounted())
+                                        <span class="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800" title="{{ __('Counted, no label per unit') }}">{{ __('Counted') }}</span>
+                                    @else
+                                        <span class="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-primary-100 text-primary-800" title="{{ __('A barcode label on every unit') }}">{{ __('Labelled') }}</span>
+                                    @endif
+                                </span>
+                                @if ($activePacks->count() > 1)
+                                    <select wire:model.live="packIds.{{ $pid }}" class="mt-1 form-field py-1 text-xs w-full max-w-[14rem]" aria-label="{{ __('Pack size') }}">
+                                        @foreach ($activePacks as $pk)
+                                            <option value="{{ $pk->id }}" @selected($chosen?->id === $pk->id)>{{ $pk->label() }}</option>
+                                        @endforeach
+                                    </select>
+                                @endif
+                                <span class="block text-[11px] text-gray-500 truncate">
+                                    <span class="font-mono">{{ $lp?->code }}</span>
+                                    @if ($lp) · {{ $n }} × {{ \App\Support\Quantity::format($lp->netQuantity($chosen), $lp->baseUnit()) }} = <strong>{{ \App\Support\Quantity::format($n * $lp->netQuantity($chosen), $lp->baseUnit()) }}</strong>@endif
+                                </span>
                             </span>
                             <span class="flex flex-col items-center shrink-0">
                             <span class="flex items-center rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden">
                                 <button type="button" wire:click="setLine('{{ $pid }}', {{ $n - 1 }})" class="w-9 h-9 grid place-items-center text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800" aria-label="{{ __('One less') }}"><i class="fas fa-minus text-xs"></i></button>
-                                <input type="number" min="0" max="500" inputmode="numeric" value="{{ $n }}" wire:change="setLine('{{ $pid }}', $event.target.value)" aria-label="{{ __('Quantity') }}"
+                                <input type="number" min="0" max="{{ $lp?->isCounted() ? 100000 : 500 }}" inputmode="numeric" value="{{ $n }}" wire:change="setLine('{{ $pid }}', $event.target.value)" aria-label="{{ __('Quantity') }}"
                                     class="w-14 h-9 text-center text-sm font-semibold bg-transparent border-x border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none">
                                 <button type="button" wire:click="setLine('{{ $pid }}', {{ $n + 1 }})" class="w-9 h-9 grid place-items-center text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800" aria-label="{{ __('One more') }}"><i class="fas fa-plus text-xs"></i></button>
                             </span>
-                            <span class="mt-0.5 text-[11px] text-gray-500">{{ trans_choice('item|items', $n) }}</span>
+                            <span class="mt-0.5 text-[11px] text-gray-500">{{ trans_choice('pack|packs', $n) }}</span>
                             </span>
                         </li>
                     @empty
@@ -76,16 +98,31 @@
                     <input type="text" wire:model="note" placeholder="{{ __('Supplier / delivery note') }}" class="form-field">
                 </div>
 
-                @php($units = array_sum($lines))
+                @php
+                    $units = array_sum($lines);
+                    $labelled = collect($lines)->reject(fn ($n, $pid) => $lineProducts[$pid]?->isCounted())->sum();
+                    $countedPacks = $units - $labelled;
+                @endphp
                 @if ($lines)
-                    <div class="rounded-lg bg-primary-50 dark:bg-primary-900/20 p-3 text-sm text-primary-900 dark:text-primary-100">
-                        {!! __('You are recording <strong>:n</strong>, each with its own barcode.', ['n' => e(trans_choice(':n item|:n items', $units, ['n' => $units]))]) !!}
+                    <div class="rounded-lg bg-primary-50 dark:bg-primary-900/20 p-3 text-sm text-primary-900 dark:text-primary-100 space-y-0.5">
+                        @if ($labelled)
+                            <div>{!! __('<strong>:n</strong>, each with its own barcode.', ['n' => e(trans_choice(':n labelled unit|:n labelled units', $labelled, ['n' => $labelled]))]) !!}</div>
+                        @endif
+                        @if ($countedPacks)
+                            <div>{!! __('<strong>:n</strong>, added to stock without labels.', ['n' => e(trans_choice(':n counted pack|:n counted packs', $countedPacks, ['n' => $countedPacks]))]) !!}</div>
+                        @endif
                     </div>
                 @endif
 
                 <button type="button" wire:click="save" wire:loading.attr="disabled" @disabled(empty($lines)) class="btn-primary w-full">
                     <i class="fas fa-tags"></i>
-                    {{ $lines ? trans_choice('Save :n item & print labels|Save :n items & print labels', $units, ['n' => $units]) : __('Save items & print labels') }}
+                    @if (! $lines)
+                        {{ __('Save items & print labels') }}
+                    @elseif ($labelled)
+                        {{ trans_choice('Save :n pack & print labels|Save :n packs & print labels', $units, ['n' => $units]) }}
+                    @else
+                        {{ trans_choice('Save :n pack|Save :n packs', $units, ['n' => $units]) }}
+                    @endif
                 </button>
             </div>
         </div>

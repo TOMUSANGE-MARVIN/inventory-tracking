@@ -33,7 +33,7 @@
                 @forelse ($scans as $scan)
                     <li wire:key="hm-{{ $scan->id }}" class="p-3">
                         <div class="flex items-center justify-between gap-2">
-                            <a href="{{ route('tracking.lookup', ['code' => $scan->code]) }}" wire:navigate class="font-mono text-sm font-semibold text-primary-600">{{ $scan->code }}</a>
+                            @if ($scan->code)<a href="{{ route('tracking.lookup', ['code' => $scan->code]) }}" wire:navigate class="font-mono text-sm font-semibold text-primary-600">{{ $scan->code }}</a>@else<span class="text-sm font-semibold text-gray-700 dark:text-gray-300">{{ __(':n packs (counted)', ['n' => $scan->quantity]) }}</span>@endif
                             <span class="whitespace-nowrap px-2 py-0.5 rounded-full text-xs font-medium {{ $scan->action->color() }}">{{ $scan->action->label() }}</span>
                         </div>
                         <div class="mt-1 text-sm text-gray-800 dark:text-gray-200">{{ $scan->product?->name }}</div>
@@ -61,7 +61,7 @@
                         @forelse ($scans as $scan)
                             <tr wire:key="h-{{ $scan->id }}">
                                 <td class="px-4 py-2 whitespace-nowrap">{{ $scan->created_at->format('d M Y H:i') }}</td>
-                                <td class="px-4 py-2"><a href="{{ route('tracking.lookup', ['code' => $scan->code]) }}" wire:navigate class="font-mono text-primary-600 hover:underline">{{ $scan->code }}</a></td>
+                                <td class="px-4 py-2">@if ($scan->code)<a href="{{ route('tracking.lookup', ['code' => $scan->code]) }}" wire:navigate class="font-mono text-primary-600 hover:underline">{{ $scan->code }}</a>@else<span class="text-gray-700 dark:text-gray-300">{{ __(':n packs (counted)', ['n' => $scan->quantity]) }}</span>@endif</td>
                                 <td class="px-4 py-2">{{ $scan->product?->name }}</td>
                                 <td class="px-4 py-2"><span class="whitespace-nowrap px-2 py-0.5 rounded-full text-xs font-medium {{ $scan->action->color() }}">{{ $scan->action->label() }}</span></td>
                                 <td class="px-4 py-2">{{ $scan->warehouse?->name }}</td>
