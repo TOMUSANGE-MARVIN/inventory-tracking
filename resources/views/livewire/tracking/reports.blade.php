@@ -144,7 +144,7 @@
                         @forelse ($data['rows'] as $r)
                             <tr>
                                 <td class="{{ $td }} whitespace-nowrap">{{ $r['date']->format('d M Y') }}</td>
-                                <td class="{{ $td }}">@if ($r['units'] === 1 && str_starts_with((string) $r['code'], 'SP-'))<a href="{{ route('tracking.lookup', ['code' => $r['code']]) }}" wire:navigate class="font-mono whitespace-nowrap text-primary-600 hover:underline">{{ $r['code'] }}</a>@else<span class="whitespace-nowrap text-gray-700 dark:text-gray-300">{{ $r['code'] }}</span>@endif</td>
+                                <td class="{{ $td }}">@if ($r['units'] === 1 && str_starts_with((string) $r['code'], 'SP-'))<a href="{{ route('tracking.lookup', ['code' => $r['code']]) }}" wire:navigate class="font-mono whitespace-nowrap text-primary-600 hover:underline">{{ $r['code'] }}</a>@else<span class="whitespace-nowrap text-gray-700 dark:text-gray-300">{{ $r['code'] }}</span>@endif<div class="text-[11px] text-gray-500 whitespace-nowrap">{{ $r['status'] }}</div></td>
                                 <td class="{{ $td }}">{{ $r['product'] }}</td>
                                 <td class="{{ $td }} whitespace-nowrap">{{ $r['location'] }}</td>
                                 <td class="{{ $td }}">@if ($r['transfer_id'])<a href="{{ route('tracking.receive', $r['transfer_id']) }}" wire:navigate class="font-mono whitespace-nowrap text-xs text-primary-600 hover:underline">{{ $r['transfer'] }}</a>@endif</td>

@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Enums\ItemStatus;
 use App\Enums\ScanAction;
 use App\Enums\TransferStatus;
+use App\Models\MissingItem;
 use App\Models\StockItem;
 use App\Models\StockScan;
 use App\Models\Transfer;
@@ -44,32 +45,38 @@ class TrackingReports
 
     // ---------------------------------------------------------------- Losses
 
-    /** Units marked missing on arrival in the period, at the receiving location. */
+    /**
+     * What went missing on arrival in the period, at the receiving location.
+     * Found and returned to stock is not a loss; written off and still
+     * awaiting a decision are.
+     */
     public function lossRows(): Collection
     {
-        return StockScan::query()
-            ->with('product:id,name,code,cost,price', 'warehouse:id,name', 'transfer:id,reference,dispatched_by,dispatched_at', 'transfer.dispatcher:id,name', 'user:id,name')
-            ->where('action', ScanAction::MARKED_MISSING)
-            ->whereIn('warehouse_id', $this->locationIds())
+        return MissingItem::query()
+            ->with('product:id,name,code,cost,price', 'item:id,code', 'toWarehouse:id,name', 'transfer:id,reference,dispatched_by,received_by', 'transfer.dispatcher:id,name', 'transfer.receiver:id,name')
+            ->where('status', '!=', MissingItem::RECOVERED)
+            ->whereIn('to_warehouse_id', $this->locationIds())
             ->whereBetween('created_at', [$this->from, $this->to])
-            ->latest('created_at')
+            ->latest('created_at')->latest('id')
             ->get()
-            ->map(function (StockScan $s) {
+            ->map(function (MissingItem $m) {
                 // A labelled unit is one row; a counted line short on arrival is one row of N packs.
-                $units = $s->stock_item_id ? 1 : (int) $s->quantity;
+                // An empty container sent for refill was not stock: listed, but no value.
+                $value = $m->empty_container ? 0 : $m->packs;
 
                 return [
-                    'date' => $s->created_at,
-                    'code' => $s->code ?? __(':n packs (counted)', ['n' => $units]),
-                    'product' => $s->product?->name,
-                    'location' => $s->warehouse?->name,
-                    'transfer' => $s->transfer?->reference,
-                    'transfer_id' => $s->transfer_id,
-                    'dispatched_by' => $s->transfer?->dispatcher?->name,
-                    'received_by' => $s->user?->name,
-                    'units' => $units,
-                    'cost' => $units * (float) ($s->product?->cost ?? 0),
-                    'price' => $units * (float) ($s->product?->price ?? 0),
+                    'date' => $m->created_at,
+                    'code' => $m->item?->code ?? __(':n packs (counted)', ['n' => $m->packs]),
+                    'status' => $m->statusLabel(),
+                    'product' => $m->product?->name,
+                    'location' => $m->toWarehouse?->name,
+                    'transfer' => $m->transfer?->reference,
+                    'transfer_id' => $m->transfer_id,
+                    'dispatched_by' => $m->transfer?->dispatcher?->name,
+                    'received_by' => $m->transfer?->receiver?->name,
+                    'units' => $m->packs,
+                    'cost' => $value * (float) ($m->product?->cost ?? 0),
+                    'price' => $value * (float) ($m->product?->price ?? 0),
                 ];
             });
     }

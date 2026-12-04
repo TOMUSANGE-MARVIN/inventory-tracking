@@ -75,6 +75,7 @@ class StockItem extends Model
         return match ($this->status) {
             ItemStatus::IN_TRANSIT => __('On the way to :name', ['name' => $this->transfer?->toWarehouse?->name]),
             ItemStatus::MISSING => __('Missing'),
+            ItemStatus::WRITTEN_OFF => __('Written off'),
             default => (string) $this->warehouse?->name,
         };
     }

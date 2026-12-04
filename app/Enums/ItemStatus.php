@@ -12,6 +12,7 @@ enum ItemStatus: string
     case FINISHED_REFILL = 'finished_refill';
     case DISPOSED = 'disposed';
     case MISSING = 'missing';
+    case WRITTEN_OFF = 'written_off';
 
     public function label(): string
     {
@@ -22,6 +23,7 @@ enum ItemStatus: string
             self::FINISHED_REFILL => __('Needs refill'),
             self::DISPOSED => __('Disposed'),
             self::MISSING => __('Missing'),
+            self::WRITTEN_OFF => __('Written off'),
         };
     }
 
@@ -34,6 +36,7 @@ enum ItemStatus: string
             self::FINISHED_REFILL => 'bg-purple-100 text-purple-800',
             self::DISPOSED => 'bg-gray-200 text-gray-800',
             self::MISSING => 'bg-red-100 text-red-800',
+            self::WRITTEN_OFF => 'bg-gray-200 text-gray-700',
         };
     }
 

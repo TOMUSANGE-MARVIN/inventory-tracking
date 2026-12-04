@@ -7,6 +7,7 @@ namespace App\Services\ExistingSystem;
 use App\Enums\ScanAction;
 use App\Models\GoodsReceipt;
 use App\Models\GoodsReceiptLine;
+use App\Models\MissingItem;
 use App\Models\OutboundTransaction;
 use App\Models\Product;
 use App\Models\ProductPack;
@@ -42,6 +43,8 @@ class Postings
     public const REFILL = 'refill';
 
     public const GOODS_RECEIPT = 'goods_receipt';
+
+    public const MISSING_CONFIRMATION = 'missing_confirmation';
 
     /**
      * Goods received at Head Office against a purchase order. Their rules:
@@ -177,6 +180,34 @@ class Postings
             'refilled_at' => now()->toIso8601String(),
             'actor_user_id' => $this->actor(),
         ]);
+    }
+
+    /**
+     * Head Office's decision on something that did not arrive on a transfer.
+     * Their rules: Head Office approval; outcome WRITE_OFF or FOUND_AT_LOCATION;
+     * the approver holds an approval role; MISSING → WRITTEN_OFF or RECOVERED.
+     * Waits for the transfer's receipt, which reported it missing.
+     */
+    public function missingConfirmed(MissingItem $case): void
+    {
+        $case->loadMissing('transfer', 'item', 'foundWarehouse');
+
+        $this->queue(self::MISSING_CONFIRMATION, (string) $case->id, '/v1/missing-item-confirmations', [
+            'module_missing_id' => $case->id,
+            'module_dispatch_id' => $case->transfer_id,
+            'module_reference' => $case->transfer?->reference,
+            'product_id' => $this->productExternalId($case->product_id),
+            'pack_id' => $this->packExternalId($case->pack_id),
+            'item_barcode' => $case->item?->code,
+            'empty_container' => $case->empty_container,
+            'quantity_packs' => $case->packs,
+            'quantity_base' => $this->decimal($case->quantity_base),
+            'outcome' => $case->status === MissingItem::WRITTEN_OFF ? 'WRITE_OFF' : 'FOUND_AT_LOCATION',
+            'found_location' => $case->foundWarehouse ? Locations::forPosting($case->foundWarehouse) : null,
+            'reason' => $case->reason,
+            'approver_user_id' => $this->actor(),
+            'decided_at' => $case->decided_at?->toIso8601String(),
+        ], dependsOn: OutboundTransaction::query()->where('type', self::TRANSFER_RECEIPT)->where('natural_key', $case->transfer_id)->first());
     }
 
     // ---------------------------------------------------------------- Helpers

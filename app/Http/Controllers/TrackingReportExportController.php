@@ -73,8 +73,8 @@ class TrackingReportExportController extends Controller
                 $d = $reports->losses();
 
                 return [
-                    ['Date', 'Unit', 'Product', 'Location', 'Transfer', 'Sent by', 'Received by', 'Cost (UGX)', 'Selling (UGX)'],
-                    $d['rows']->map(fn ($r) => [$r['date']->format('Y-m-d H:i'), $r['code'], $r['product'], $r['location'], $r['transfer'], $r['dispatched_by'], $r['received_by'], $r['cost'], $r['price']]),
+                    ['Date', 'Unit', 'Status', 'Product', 'Location', 'Transfer', 'Sent by', 'Received by', 'Cost (UGX)', 'Selling (UGX)'],
+                    $d['rows']->map(fn ($r) => [$r['date']->format('Y-m-d H:i'), $r['code'], $r['status'], $r['product'], $r['location'], $r['transfer'], $r['dispatched_by'], $r['received_by'], $r['cost'], $r['price']]),
                     ['Units missing' => (string) $d['totals']['units'], 'Value lost (cost)' => $ugx($d['totals']['cost']), 'Loss rate' => $d['totals']['rate'] === null ? '—' : $d['totals']['rate'] . '%', 'Units sent' => (string) $d['totals']['sent']],
                 ];
             })(),

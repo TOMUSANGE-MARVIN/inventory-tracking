@@ -16,6 +16,8 @@ enum ScanAction: string
     case MARKED_MISSING = 'marked_missing';
     case REFILLED = 'refilled';
     case DISPATCH_CANCELLED = 'dispatch_cancelled';
+    case WRITTEN_OFF = 'written_off';
+    case FOUND = 'found';
 
     public function label(): string
     {
@@ -30,6 +32,8 @@ enum ScanAction: string
             self::MARKED_MISSING => __('Missing on arrival'),
             self::REFILLED => __('Refilled'),
             self::DISPATCH_CANCELLED => __('Dispatch cancelled'),
+            self::WRITTEN_OFF => __('Missing – written off'),
+            self::FOUND => __('Missing – found'),
         };
     }
 
@@ -45,6 +49,8 @@ enum ScanAction: string
             self::MARKED_MISSING => 'bg-red-100 text-red-800',
             self::REFILLED => 'bg-cyan-100 text-cyan-800',
             self::DISPATCH_CANCELLED => 'bg-gray-200 text-gray-700',
+            self::WRITTEN_OFF => 'bg-gray-200 text-gray-800',
+            self::FOUND => 'bg-green-100 text-green-800',
         };
     }
 

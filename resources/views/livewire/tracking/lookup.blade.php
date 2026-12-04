@@ -7,7 +7,7 @@
 
                 @if ($missing->isNotEmpty())
                     <div class="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-xl p-4">
-                        <h3 class="font-semibold text-red-800 dark:text-red-300 mb-2"><i class="fas fa-exclamation-triangle mr-2"></i>{{ __('Missing items') }}</h3>
+                        <h3 class="font-semibold text-red-800 dark:text-red-300 mb-2 flex justify-between gap-2"><span><i class="fas fa-exclamation-triangle mr-2"></i>{{ __('Missing items') }}</span><a href="{{ route('tracking.missing') }}" wire:navigate class="text-xs font-medium text-red-700 hover:underline">{{ __('Decide') }} →</a></h3>
                         <div class="flex flex-wrap gap-1">
                             @foreach ($missing as $m)
                                 <button type="button" wire:click="$set('code', '{{ $m->code }}')" class="px-2 py-0.5 rounded bg-white dark:bg-gray-800 text-xs font-mono text-red-700 dark:text-red-300 border border-red-200" title="{{ $m->product?->name }}">{{ $m->code }}</button>

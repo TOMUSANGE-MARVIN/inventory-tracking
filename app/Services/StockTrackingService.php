@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Enums\ItemStatus;
 use App\Enums\ScanAction;
 use App\Enums\TransferStatus;
+use App\Models\MissingItem;
 use App\Models\Product;
 use App\Models\ProductPack;
 use App\Models\ProductWarehouse;
@@ -254,8 +255,10 @@ class StockTrackingService
             }
 
             foreach ($missing as $item) {
+                $base = $item->remainingQuantity();
                 $item->update(['status' => ItemStatus::MISSING, 'warehouse_id' => null, 'transfer_id' => null]);
                 $this->log($item, $to, ScanAction::MARKED_MISSING, $transfer->id);
+                $this->openMissingCase($transfer, $item->product_id, $item->pack_id, 1, $base, $item->id, in_array($item->id, $empties, true));
             }
 
             foreach ($received->whereNotIn('id', $empties)->groupBy('product_id') as $productId => $group) {
@@ -281,6 +284,7 @@ class StockTrackingService
                 if ($short > 0) {
                     $countedShort = true;
                     $this->logCounted($detail->product_id, $to, ScanAction::MARKED_MISSING, $short, $short * $detail->netPerPack(), $transfer->id);
+                    $this->openMissingCase($transfer, $detail->product_id, $detail->pack_id, $short, $short * $detail->netPerPack());
                 }
             }
 
@@ -554,6 +558,23 @@ class StockTrackingService
         });
     }
 
+    /** A case for Head Office to decide: written off, or found at a location (see MissingItems). */
+    private function openMissingCase(Transfer $transfer, string $productId, ?int $packId, int $packs, float $base, ?int $itemId = null, bool $empty = false): void
+    {
+        MissingItem::query()->create([
+            'transfer_id' => $transfer->id,
+            'product_id' => $productId,
+            'stock_item_id' => $itemId,
+            'pack_id' => $packId,
+            'packs' => $packs,
+            'quantity_base' => $base,
+            'empty_container' => $empty,
+            'from_warehouse_id' => $transfer->from_warehouse_id,
+            'to_warehouse_id' => $transfer->to_warehouse_id,
+            'status' => MissingItem::OPEN,
+        ]);
+    }
+
     /** Postings to the existing system (see App\Services\ExistingSystem\Postings). */
     private function postings(): Postings
     {
@@ -573,7 +594,8 @@ class StockTrackingService
             ->where('warehouse_id', $warehouseId);
     }
 
-    private function addStock(string $productId, int $warehouseId, int $qty, float $base): void
+    /** @internal also used by MissingItems */
+    public function addStock(string $productId, int $warehouseId, int $qty, float $base): void
     {
         // ProductWarehouse is a Pivot (no usable key on new instances), so update by query.
         $updated = $this->stockRow($productId, $warehouseId)->incrementEach(['qty' => $qty, 'quantity_base' => $base]);
@@ -598,7 +620,7 @@ class StockTrackingService
     }
 
     /** A movement of a counted (QUANTITY-tracked) product: no item, just how many packs and how much. */
-    private function logCounted(string $productId, int $warehouseId, ScanAction $action, int $packs, float $base, ?string $transferId = null, ?string $note = null): StockScan
+    public function logCounted(string $productId, int $warehouseId, ScanAction $action, int $packs, float $base, ?string $transferId = null, ?string $note = null): StockScan
     {
         return StockScan::query()->create([
             'product_id' => $productId,
@@ -613,7 +635,7 @@ class StockTrackingService
         ]);
     }
 
-    private function log(StockItem $item, int $warehouseId, ScanAction $action, ?string $transferId = null, ?string $note = null, int $quantity = 1, ?float $base = null): StockScan
+    public function log(StockItem $item, int $warehouseId, ScanAction $action, ?string $transferId = null, ?string $note = null, int $quantity = 1, ?float $base = null): StockScan
     {
         return StockScan::query()->create([
             'product_id' => $item->product_id,

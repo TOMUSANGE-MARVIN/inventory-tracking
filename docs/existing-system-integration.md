@@ -22,6 +22,7 @@ module scans ──► Postings ──► outbound_transactions ──(POST, eve
   | Cancelled dispatch | `/v1/transfer-dispatches/{ref}/cancellation` |
   | Finished item | `/v1/item-disposals` |
   | Refill | `/v1/refills` |
+  | Missing item written off, or found at a location | `/v1/missing-item-confirmations` |
 
   `OutboundSender` sends postings oldest first, each with its own `Idempotency-Key`.
 - **Ordering.** A posting that depends on another, such as a receipt on its dispatch, waits until that one is accepted.
@@ -58,12 +59,12 @@ module scans ──► Postings ──► outbound_transactions ──(POST, eve
 9. **Base quantities in postings.** Lines carry `pack_id`, `quantity_packs` and `quantity_base`. For labelled items, `quantity_base` is what is left in them. QUANTITY-tracked lines have no barcodes. Item disposals send `initial_quantity_base`, `configured_deductions_base` and `residual_quantity_base`, following their rule residual = initial − configured deductions. The workbook names the rule but not these field names.
 10. **Goods receipt request body.** Each line carries `line_id` (the purchase order line), `pack_id`, `delivered_packs`, `accepted_packs`, `rejected_packs`, `rejection_reason`, `accepted_base_quantity`, `unit_cost_per_pack`, `over_delivery_approved` and its approver, `barcodes_generated`, `single_use_quantity` and the item barcodes. The workbook gives the rules but not these names. We assume their system replies to an over-delivery that wasn't approved with a 4xx error.
 11. **Receiving without a purchase order.** *Receive new stock* (opening stock, direct deliveries) adds stock in the module only and posts nothing. Their workbook mentions an "approved direct receipt" but doesn't say how it is posted.
-12. **Updates only.** `updated_since` isn't used yet. Every sync reads everything, which is fine at the current data size.
+12. **Missing-item confirmation body.** One posting per case: a labelled unit, or the packs a counted line came up short. It carries `module_missing_id`, `module_dispatch_id`, `product_id`, `pack_id`, `item_barcode` (null for counted packs), `empty_container`, `quantity_packs`, `quantity_base`, `outcome` (`WRITE_OFF` or `FOUND_AT_LOCATION`), `found_location`, `reason`, `approver_user_id` and `decided_at`. It waits until the transfer receipt that reported the item missing is accepted. Their workbook gives the outcomes and the approval rule but not these names. We send `module_dispatch_id` rather than their dispatch reference, and only super admins can decide, until their approval roles are mapped (see 7).
+13. **Updates only.** `updated_since` isn't used yet. Every sync reads everything, which is fine at the current data size.
 
 ## Not built yet
 
 - The service scan flow: open booking, then `/v1/service-usage-events`.
 - Undoing a goods receipt. Their API has no reversal endpoint for receipts, so a wrong receipt has to be corrected in their system.
-- Missing-item outcomes.
 - Emergency purchases and supplier submissions.
 - Stock-take adjustments.

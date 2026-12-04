@@ -80,7 +80,7 @@ class Overview extends Component
             'today' => $this->today(),
             'locations' => $warehouses->map(fn ($w) => ['name' => $w->name, 'units' => (int) ($inStockBy[$w->id] ?? 0)])->all(),
             'topProducts' => $this->topProducts(),
-            'missing' => self::missingItems()->count(),
+            'missing' => \App\Models\MissingItem::query()->open()->visible()->count(),
             'inTransit' => Branches::scopeTransfers(Transfer::query())->with('fromWarehouse:id,name', 'toWarehouse:id,name')
                 ->where('status', TransferStatus::IN_TRANSIT)->oldest('dispatched_at')->limit(4)->get(),
             'flagged' => Branches::scopeTransfers(Transfer::query())->with('fromWarehouse:id,name', 'toWarehouse:id,name')
@@ -127,6 +127,7 @@ class Overview extends Component
             + ($daily[ScanAction::RECEIVED_TRANSFER->value][$d] ?? 0)
             + ($daily[ScanAction::REFILLED->value][$d] ?? 0)
             + ($daily[ScanAction::DISPATCH_CANCELLED->value][$d] ?? 0)
+            + ($daily[ScanAction::FOUND->value][$d] ?? 0)
             - ($daily['_dispatched_from_stock'][$d] ?? 0)
             - ($daily[ScanAction::DISPOSED->value][$d] ?? 0)
             - ($daily[ScanAction::RETURNED_FOR_REFILL->value][$d] ?? 0);

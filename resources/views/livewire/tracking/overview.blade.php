@@ -134,11 +134,11 @@
 
         {{-- Needs attention --}}
         <x-dash.card :title="__('Needs attention')" class="xl:col-span-3">
-            <a href="{{ route('tracking.lookup') }}" wire:navigate class="flex items-center gap-3 rounded-xl p-3 {{ $missing ? 'bg-[#d03b3b]/10' : 'bg-gray-50 dark:bg-gray-800/60' }}">
+            <a href="{{ route('tracking.missing') }}" wire:navigate class="flex items-center gap-3 rounded-xl p-3 {{ $missing ? 'bg-[#d03b3b]/10' : 'bg-gray-50 dark:bg-gray-800/60' }}">
                 <span class="w-10 h-10 rounded-xl grid place-items-center {{ $missing ? 'bg-[#d03b3b] text-white' : 'bg-gray-200 dark:bg-gray-700 text-gray-500' }}"><i class="fas fa-exclamation-triangle"></i></span>
                 <span>
                     <span class="block text-2xl font-bold text-gray-900 dark:text-white leading-tight">{{ $missing }}</span>
-                    <span class="block text-xs text-gray-600 dark:text-gray-300">{{ __('Missing items') }}</span>
+                    <span class="block text-xs text-gray-600 dark:text-gray-300">{{ __('Missing – awaiting decision') }}</span>
                 </span>
             </a>
 
