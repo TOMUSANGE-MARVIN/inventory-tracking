@@ -353,6 +353,41 @@
             @if ($data['rows']->count() > 200)<p class="mt-3 text-xs text-gray-500">{{ __('Showing the latest 200 of :n. Download Excel for all.', ['n' => $data['rows']->count()]) }}</p>@endif
         </x-dash.card>
 
+        <x-dash.card :title="__('Finished items: used vs. left')" :subtitle="__('Each fill finished in the period. Left = what the fill held − what services and refills took out; it is written off. A large share left is checked with the person finishing it and reviewed in the existing system.')">
+            <div class="-mx-4 sm:-mx-5 overflow-x-auto">
+                <table class="w-full">
+                    <thead class="border-y border-gray-100 dark:border-gray-800"><tr>
+                        @foreach ([__('Finished'), __('Item'), __('Product'), __('Branch'), __('Held'), __('Services'), __('Refills'), __('Left'), __('Existing system')] as $h)
+                            <th class="{{ $th }} {{ in_array($loop->index, [4, 5, 6, 7]) ? 'text-right' : '' }}">{{ $h }}</th>
+                        @endforeach
+                    </tr></thead>
+                    <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                        @forelse ($data['fills']->take(200) as $f)
+                            <tr @class(['bg-amber-50/60 dark:bg-amber-900/10' => $f['above_tolerance']])>
+                                <td class="{{ $td }} whitespace-nowrap">{{ $f['date']->format('d M H:i') }}<div class="text-[11px] text-gray-500">{{ $f['by'] }}</div></td>
+                                <td class="{{ $td }}"><a href="{{ route('tracking.lookup', ['code' => $f['code']]) }}" wire:navigate class="font-mono whitespace-nowrap text-primary-600 hover:underline">{{ $f['code'] }}</a>@if ($f['fill'] > 1)<div class="text-[11px] text-gray-500">{{ __('fill :n', ['n' => $f['fill']]) }}</div>@endif</td>
+                                <td class="{{ $td }}">{{ $f['product'] }}</td>
+                                <td class="{{ $td }} whitespace-nowrap">{{ $f['location'] }}</td>
+                                <td class="{{ $td }} text-right tabular-nums whitespace-nowrap">{{ \App\Support\Quantity::format($f['initial'], $f['unit']) }}</td>
+                                <td class="{{ $td }} text-right tabular-nums whitespace-nowrap">{{ \App\Support\Quantity::format($f['services'], $f['unit']) }}</td>
+                                <td class="{{ $td }} text-right tabular-nums whitespace-nowrap">{{ $f['repacked'] ? \App\Support\Quantity::format($f['repacked'], $f['unit']) : '–' }}</td>
+                                <td class="{{ $td }} text-right tabular-nums whitespace-nowrap font-semibold {{ $f['above_tolerance'] ? 'text-[#a06d00]' : '' }}">
+                                    {{ $f['residual'] < 0 ? '−' . \App\Support\Quantity::format(abs($f['residual']), $f['unit']) : \App\Support\Quantity::format($f['residual'], $f['unit']) }}
+                                    @if ($f['percent'] !== null)<div class="text-[11px] font-normal text-gray-500">{{ $f['percent'] }}%</div>@endif
+                                </td>
+                                <td class="{{ $td }}">
+                                    @if ($f['review'])<span class="whitespace-nowrap text-xs">{{ str_replace('_', ' ', \Illuminate\Support\Str::title(strtolower($f['review']))) }}</span>@endif
+                                    @if ($f['reason'])<div class="text-[11px] italic text-gray-500">{{ $f['reason'] }}</div>@endif
+                                </td>
+                            </tr>
+                        @empty
+                            <tr><td colspan="9" class="{{ $td }} text-center text-gray-500 py-8">{{ __('No items finished in this period.') }}</td></tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </x-dash.card>
+
     @elseif ($tab === 'corrections')
         {{-- ============================== CORRECTIONS ============================== --}}
         <x-dash.card :title="__('Corrections')" :subtitle="__('Deliveries undone and dispatches cancelled, with who made them and why')">

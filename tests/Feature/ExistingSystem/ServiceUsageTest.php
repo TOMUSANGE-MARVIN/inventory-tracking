@@ -135,11 +135,14 @@ it('reverses a usage with a reason, after the event it undoes', function () {
 
 it('writes off only what services did not use when the item is finished', function () {
     $this->usages->record($this->wash, $this->bottle);
-    $this->tracking->finish($this->bottle->fresh());
+
+    // 98% left after a service was recorded on it: checked first, then finished with a reason.
+    expect(fn () => $this->tracking->finish($this->bottle->fresh()))->toThrow(App\Exceptions\LeftoverAboveTolerance::class, 'should still have 980 ml');
+    $this->tracking->finish($this->bottle->fresh(), reason: 'Bottle cracked', leftoverConfirmed: true);
 
     expect(shampooAtKansanga())->toBe(['qty' => 1, 'base' => 1000.0])
         ->and(OutboundTransaction::query()->where('type', Postings::ITEM_DISPOSAL)->sole()->payload)
-        ->toMatchArray(['configured_deductions_base' => '20.000', 'residual_quantity_base' => '980.000', 'customers_served' => 1]);
+        ->toMatchArray(['configured_deductions_base' => '20.000', 'residual_quantity_base' => '980.000', 'customers_served' => 1, 'reason' => 'Bottle cracked']);
 });
 
 it('scans against a booking at the station; without one picked, asks for it', function () {

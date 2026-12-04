@@ -81,6 +81,16 @@
 
                 <x-tracking.scanner id="station-reader" />
                 <x-tracking.flash :flash="$flash" />
+                @if ($confirmItem)
+                    <div class="rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-900/20 p-3 space-y-2">
+                        <div class="text-sm text-amber-900 dark:text-amber-100">{{ __('Finish :code – :product anyway? It will be sent for review.', ['code' => $confirmItem->code, 'product' => $confirmItem->product?->name]) }}</div>
+                        <div class="flex flex-wrap gap-2">
+                            <input type="text" wire:model="finishReason" placeholder="{{ __('Why? e.g. spilled, expired') }}" class="form-field py-1.5 text-sm flex-1 min-w-48">
+                            <button type="button" wire:click="confirmFinish" class="btn-primary py-1.5 text-sm"><i class="fas fa-flag-checkered"></i>{{ __('Finish anyway') }}</button>
+                            <button type="button" wire:click="cancelFinish" class="btn-secondary py-1.5 text-sm">{{ __('Keep using it') }}</button>
+                        </div>
+                    </div>
+                @endif
                 @if ($lastItem && $action === 'served_client')
                     <div class="flex flex-wrap gap-2">
                         @if ($lastItem->status === \App\Enums\ItemStatus::IN_USE)

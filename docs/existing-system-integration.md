@@ -59,7 +59,14 @@ module scans ──► Postings ──► outbound_transactions ──(POST, eve
 6. **Cancellation version check.** The `If-Match` version isn't sent yet. We need to know where the dispatch version comes from.
 7. **Role mapping.** `existing_system.roles` is empty until we have their role list.
 8. **Staff sign-in.** Their API shares no usernames, emails or passwords. Synced users get a placeholder email and can't sign in until this is settled.
-9. **Base quantities in postings.** Lines carry `pack_id`, `quantity_packs` and `quantity_base`. For labelled items, `quantity_base` is what is left in them. QUANTITY-tracked lines have no barcodes. Item disposals send `initial_quantity_base`, `configured_deductions_base` and `residual_quantity_base`, following their rule residual = initial − configured deductions. The workbook names the rule but not these field names.
+9. **Base quantities in postings.** Lines carry `pack_id`, `quantity_packs` and `quantity_base`. For labelled items, `quantity_base` is what is left in them. QUANTITY-tracked lines have no barcodes. Item disposals send:
+   - `initial_quantity_base`: what this fill held
+   - `configured_deductions_base`: what services took
+   - `repacked_out_base`: what was poured into other containers, which their refill posting already moved
+   - `residual_quantity_base`: what is left, negative when more was used than the fill held
+   - `reason`: given when a lot was left
+
+   The rule is residual = initial − configured deductions − repacked out. The workbook names the rule but not these field names.
 10. **Goods receipt request body.** Each line carries `line_id` (the purchase order line), `pack_id`, `delivered_packs`, `accepted_packs`, `rejected_packs`, `rejection_reason`, `accepted_base_quantity`, `unit_cost_per_pack`, `over_delivery_approved` and its approver, `barcodes_generated`, `single_use_quantity` and the item barcodes. The workbook gives the rules but not these names. We assume their system replies to an over-delivery that wasn't approved with a 4xx error.
 11. **Receiving without a purchase order.** *Receive new stock* (opening stock, direct deliveries) adds stock in the module only and posts nothing. Their workbook mentions an "approved direct receipt" but doesn't say how it is posted.
 12. **Missing-item confirmation body.** One posting per case: a labelled unit, or the packs a counted line came up short. It carries `module_missing_id`, `module_dispatch_id`, `product_id`, `pack_id`, `item_barcode` (null for counted packs), `empty_container`, `quantity_packs`, `quantity_base`, `outcome` (`WRITE_OFF` or `FOUND_AT_LOCATION`), `found_location`, `reason`, `approver_user_id` and `decided_at`. It waits until the transfer receipt that reported the item missing is accepted. Their workbook gives the outcomes and the approval rule but not these names. We send `module_dispatch_id` rather than their dispatch reference, and only super admins can decide, until their approval roles are mapped (see 7).
@@ -74,7 +81,15 @@ module scans ──► Postings ──► outbound_transactions ──(POST, eve
 
     Approved substitutes aren't supported yet, because the workbook doesn't say how they are marked. Reversals need a branch admin and a reason. An item that is already finished can't be reversed.
 17. **Without a booking.** If a branch has no open lines (Head Office, or their system has none), the station still counts clients on items as before, and nothing is posted.
-18. **Updates only.** `updated_since` isn't used yet. Every sync reads everything, which is fine at the current data size.
+18. **Refill request body.** It carries:
+    - `refill_no` and `refill_type`: `REPACK` (from a bulk item) or `PURCHASED` (a bought refill)
+    - `quantity_base`: a container can be filled less than full
+    - `pack_id`, `location` and `note`
+    - for a repack, `source_product_id`, `source_pack_id` and `source_item_barcode`
+
+    The workbook says "repack from bulk product or purchased refill" and "source product given for REPACK", but gives no field names. We assume their system takes the bulk amount off the source product. A bought refill carries no cost or supplier yet.
+19. **Residual tolerance.** Their system holds a disposal for review when the residual is above its tolerance, which the workbook doesn't give. Locally, finishing an item with more than `EXISTING_SYSTEM_RESIDUAL_TOLERANCE` percent (default 15) left asks the person to confirm and give a reason. This applies only when services or repacks were recorded on that fill. We read `PENDING_REVIEW` from `data.status` in their answer and show it in the Usage report.
+20. **Updates only.** `updated_since` isn't used yet. Every sync reads everything, which is fine at the current data size.
 
 ## Not built yet
 

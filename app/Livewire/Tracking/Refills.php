@@ -6,6 +6,7 @@ namespace App\Livewire\Tracking;
 
 use App\Enums\ItemStatus;
 use App\Enums\ScanAction;
+use App\Models\ItemRefill;
 use App\Models\StockItem;
 use App\Models\StockScan;
 use App\Services\StockTrackingService;
@@ -19,7 +20,9 @@ use Throwable;
 
 /**
  * Refillable items that are used up, waiting to be refilled. Scanning one (or
- * tapping Refill) puts it back into stock where it is, with the same barcode.
+ * tapping Refill) opens the refill: repacked from a bulk item (scan it too) or
+ * a bought refill, and how much went in. It goes back into stock where it is,
+ * with the same barcode.
  */
 #[Layout('layouts.app', ['plain' => true])]
 #[Title('Refills')]
@@ -32,6 +35,17 @@ class Refills extends Component
     public string $search = '';
 
     public ?array $flash = null;
+
+    /** The container being refilled, and how. */
+    public ?int $refillingId = null;
+
+    public string $type = ItemRefill::REPACK;
+
+    public string $quantity = '';
+
+    public string $sourceCode = '';
+
+    public string $note = '';
 
     public function mount(): void
     {
@@ -48,35 +62,83 @@ class Refills extends Component
             return;
         }
 
-        $this->refillItem($item, $service);
+        // While repacking, the next item scanned is the bulk one it is filled from.
+        if ($this->refillingId && $this->type === ItemRefill::REPACK && $item->id !== $this->refillingId) {
+            $this->sourceCode = $item->code;
+            $this->flash = ['type' => 'success', 'message' => __('Refilling from :code – :product (:left left).', [
+                'code' => $item->code, 'product' => $item->product?->name, 'left' => \App\Support\Quantity::format($item->remainingQuantity(), $item->product?->baseUnit()),
+            ])];
+
+            return;
+        }
+
+        $this->start($item->id);
     }
 
-    public function refill(int $itemId, StockTrackingService $service): void
+    public function refill(int $itemId): void
     {
-        $this->refillItem(StockItem::query()->findOrFail($itemId), $service);
+        $this->start($itemId);
     }
 
-    private function refillItem(StockItem $item, StockTrackingService $service): void
+    public function start(int $itemId): void
     {
         abort_if(Gate::denies('transfer_access'), 403);
+        $item = StockItem::query()->with('product', 'pack')->findOrFail($itemId);
 
         if (! Branches::allows($item->warehouse_id)) {
             $this->flash = ['type' => 'error', 'message' => __(':code is not at your branch (:where).', ['code' => $item->code, 'where' => $item->whereabouts() ?: '—'])];
 
             return;
         }
+        if ($item->status !== ItemStatus::FINISHED_REFILL) {
+            $this->flash = ['type' => 'error', 'message' => __(':code is :status – only items waiting for a refill can be refilled.', ['code' => $item->code, 'status' => mb_strtolower($item->status->label())])];
+
+            return;
+        }
+
+        $this->refillingId = $item->id;
+        $this->type = ItemRefill::REPACK;
+        $this->quantity = rtrim(rtrim(number_format($item->capacity(), 3, '.', ''), '0'), '.');
+        $this->sourceCode = '';
+        $this->note = '';
+        $this->flash = null;
+    }
+
+    public function cancel(): void
+    {
+        $this->reset('refillingId', 'type', 'quantity', 'sourceCode', 'note');
+    }
+
+    public function save(StockTrackingService $service): void
+    {
+        abort_if(Gate::denies('transfer_access'), 403);
+        $item = StockItem::query()->findOrFail($this->refillingId);
+        Branches::authorize($item->warehouse_id);
+
+        $source = null;
+        if ($this->type === ItemRefill::REPACK && trim($this->sourceCode) !== '') {
+            $source = $service->findItem(trim($this->sourceCode));
+            if (! $source) {
+                $this->flash = ['type' => 'error', 'message' => __('No item found for code :code.', ['code' => $this->sourceCode])];
+
+                return;
+            }
+        }
 
         try {
-            $service->refill($item);
+            $service->refill($item, trim($this->note) ?: null, $this->type, is_numeric($this->quantity) ? (float) $this->quantity : 0.0, $source);
         } catch (Throwable $throwable) {
             $this->flash = ['type' => 'error', 'message' => $throwable->getMessage()];
 
             return;
         }
 
-        $this->flash = ['type' => 'success', 'message' => __(':code – :product refilled at :where and back in stock (refill no. :n).', [
+        $item->refresh();
+        $this->flash = ['type' => 'success', 'message' => __(':code – :product refilled with :amount at :where and back in stock (refill no. :n).', [
             'code' => $item->code, 'product' => $item->product->name, 'where' => $item->warehouse?->name, 'n' => $item->refill_count,
+            'amount' => \App\Support\Quantity::format((float) $item->initial_quantity, $item->product->baseUnit()),
         ])];
+        $this->cancel();
     }
 
     public function render()
@@ -117,16 +179,20 @@ class Refills extends Component
                 ->filter(fn ($s) => $order($s) > ($opened[$item->id] ?? ''))->sum('quantity'),
         ]);
 
-        $refilled = Branches::scope(StockScan::query())
-            ->with('product:id,name', 'warehouse:id,name', 'user:id,name', 'item:id,refill_count')
-            ->where('action', ScanAction::REFILLED)
+        $refilled = Branches::scope(ItemRefill::query())
+            ->with('item:id,code,product_id', 'item.product:id,name,base_uom', 'source:id,code', 'warehouse:id,name', 'user:id,name')
             ->latest('id')->limit(10)->get();
+
+        $refilling = $this->refillingId ? StockItem::query()->with('product', 'pack', 'warehouse:id,name')->find($this->refillingId) : null;
+        $source = $refilling && $this->sourceCode !== '' ? app(StockTrackingService::class)->findItem($this->sourceCode) : null;
 
         return view('livewire.tracking.refills', [
             'locations' => $locations,
             'rows' => $rows,
             'byLocation' => $rows->groupBy(fn ($r) => $r['item']->warehouse?->name ?? '—'),
             'refilled' => $refilled,
+            'refilling' => $refilling,
+            'source' => $source,
             'refilledThisMonth' => Branches::scope(StockScan::query())->where('action', ScanAction::REFILLED)->where('created_at', '>=', today()->startOfMonth())->count(),
             'hqId' => app(StockTrackingService::class)->headOffice()?->id,
         ]);

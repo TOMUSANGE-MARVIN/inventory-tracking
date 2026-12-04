@@ -46,6 +46,11 @@ return [
     // How often a posting is retried after a network error, 429 or 5xx before it is marked failed.
     'max_attempts' => 10,
 
+    // A finished item with more than this share of its fill left (after services were recorded on it)
+    // is checked with the person finishing it. Their system holds such disposals for review at its own
+    // tolerance (not yet given); keep the two in step.
+    'residual_tolerance_percent' => (float) env('EXISTING_SYSTEM_RESIDUAL_TOLERANCE', 15),
+
     // Their role names mapped to this module's roles (admin, branch-admin, worker).
     // To be filled in from their role list; unmapped roles get no access in the module.
     'roles' => [

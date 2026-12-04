@@ -353,6 +353,7 @@ class TrackingReports
             'byProduct' => $byProduct,
             'byWorker' => $byWorker,
             'rows' => $rows,
+            'fills' => $this->finishedFillRows(),
             'daily' => collect(\Carbon\CarbonPeriod::create($this->from, $this->to))->mapWithKeys(fn ($d) => [$d->format('j M') => (int) ($daily[$d->toDateString()] ?? 0)]),
             'totals' => [
                 'clients' => $byLocation->sum('clients'),
@@ -362,6 +363,43 @@ class TrackingReports
                 'per_unit' => $perUnit($finished),
             ],
         ];
+    }
+
+    /**
+     * Each fill finished in the period: what it held, what services and
+     * repacks took out, and the residual written off (negative: written back).
+     * Their system holds a residual above its tolerance for review.
+     */
+    public function finishedFillRows(): Collection
+    {
+        return \App\Models\ItemDisposal::query()
+            ->with('item:id,code,product_id', 'item.product:id,name,base_uom', 'warehouse:id,name', 'user:id,name')
+            ->whereIn('warehouse_id', $this->locationIds())
+            ->whereBetween('created_at', [$this->from, $this->to])
+            ->latest('created_at')->latest('id')
+            ->get()
+            ->map(function (\App\Models\ItemDisposal $d) {
+                $posting = $d->posting();
+
+                return [
+                    'date' => $d->created_at,
+                    'code' => $d->item?->code,
+                    'product' => $d->item?->product?->name,
+                    'unit' => $d->item?->product?->baseUnit(),
+                    'location' => $d->warehouse?->name,
+                    'fill' => $d->fill_no,
+                    'initial' => (float) $d->initial_quantity,
+                    'services' => (float) $d->service_deductions,
+                    'repacked' => (float) $d->repacked_out,
+                    'residual' => (float) $d->residual,
+                    'percent' => $d->residualPercent(),
+                    'above_tolerance' => $d->above_tolerance,
+                    'reason' => $d->reason,
+                    'by' => $d->user?->name,
+                    // Their answer: POSTED, or PENDING_REVIEW when above their tolerance.
+                    'review' => $posting?->response['data']['status'] ?? ($posting ? ucfirst($posting->status) : null),
+                ];
+            });
     }
 
     /**

@@ -44,6 +44,18 @@ class StockItem extends Model
      * services deduct from it; when it is finished, the leftover is written
      * off and it counts as fully used (until a refill starts a new fill).
      */
+    /** The fill this item is on: 1 as received, 2 after its first refill … */
+    public function fillNo(): int
+    {
+        return (int) $this->refill_count + 1;
+    }
+
+    /** What a full container holds, in base units: its pack size. */
+    public function capacity(): float
+    {
+        return (float) ($this->pack?->net_quantity ?? $this->product?->netQuantity() ?? $this->initial_quantity);
+    }
+
     public function remainingQuantity(): float
     {
         return max(0.0, (float) $this->initial_quantity - (float) $this->used_quantity);

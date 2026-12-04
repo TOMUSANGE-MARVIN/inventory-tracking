@@ -36,17 +36,58 @@
         <div class="xl:col-span-5 space-y-4">
             <x-tracking.scanner id="refill-reader" />
             <x-tracking.flash :flash="$flash" />
-            <p class="text-xs text-gray-500">{{ __('Scan each container after filling it. It must be at your location and marked “Needs refill”.') }}</p>
+            @if ($refilling)
+                @php
+                    $unit = $refilling->product?->baseUnit();
+                @endphp
+                <div class="panel p-4 space-y-3 ring-2 ring-primary-500/40">
+                    <div class="flex items-start justify-between gap-2">
+                        <div>
+                            <div class="font-semibold text-gray-900 dark:text-white"><span class="font-mono">{{ $refilling->code }}</span> · {{ $refilling->product?->name }}</div>
+                            <div class="text-xs text-gray-500">{{ $refilling->warehouse?->name }} · {{ __('holds :n', ['n' => \App\Support\Quantity::format($refilling->capacity(), $unit)]) }}</div>
+                        </div>
+                        <button type="button" wire:click="cancel" class="text-gray-400 hover:text-gray-600" aria-label="{{ __('Cancel') }}"><i class="fas fa-times"></i></button>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        @foreach ([\App\Models\ItemRefill::REPACK => ['box-open', __('Repacked from bulk')], \App\Models\ItemRefill::PURCHASED => ['shopping-bag', __('Bought refill')]] as $value => [$icon, $label])
+                            <button type="button" wire:click="$set('type', '{{ $value }}')" @class(['px-3 py-2 rounded-lg text-sm font-medium border-2 inline-flex items-center justify-center gap-2',
+                                'border-primary-600 bg-primary-50 text-primary-800 dark:bg-primary-900/30 dark:text-primary-200' => $type === $value,
+                                'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300' => $type !== $value])><i class="fas fa-{{ $icon }}"></i>{{ $label }}</button>
+                        @endforeach
+                    </div>
+                    @if ($type === \App\Models\ItemRefill::REPACK)
+                        <label class="block text-xs text-gray-600 dark:text-gray-300">{{ __('Filled from (scan the bulk item\'s label)') }}
+                            <input type="text" wire:model.live.debounce.400ms="sourceCode" placeholder="SP-…" class="form-field mt-0.5 w-full font-mono">
+                        </label>
+                        @if ($source)
+                            <p class="text-xs text-gray-600 dark:text-gray-300">{{ $source->product?->name }} · {{ __(':left left', ['left' => \App\Support\Quantity::format($source->remainingQuantity(), $source->product?->baseUnit())]) }} · {{ $source->warehouse?->name }}</p>
+                        @endif
+                    @endif
+                    <div class="flex flex-wrap gap-2 items-end">
+                        <label class="text-xs text-gray-600 dark:text-gray-300">{{ __('Amount filled (:unit)', ['unit' => $unit]) }}
+                            <input type="number" min="0" step="any" wire:model="quantity" class="form-field mt-0.5 w-32 block">
+                        </label>
+                        <input type="text" wire:model="note" placeholder="{{ __('Note (optional)') }}" class="form-field flex-1 min-w-40">
+                    </div>
+                    <button type="button" wire:click="save" wire:loading.attr="disabled" class="btn-primary w-full"><i class="fas fa-fill-drip"></i>{{ __('Save refill') }}</button>
+                </div>
+            @else
+                <p class="text-xs text-gray-500">{{ __('Scan a container that is marked “Needs refill”, then (if repacking) the bulk item it was filled from.') }}</p>
+            @endif
 
             <x-dash.card :title="__('Recently refilled')">
                 <ul class="divide-y divide-gray-100 dark:divide-gray-800 text-sm -my-2">
-                    @forelse ($refilled as $scan)
-                        <li wire:key="rf-{{ $scan->id }}" class="py-2 flex items-center justify-between gap-2">
+                    @forelse ($refilled as $refill)
+                        <li wire:key="rf-{{ $refill->id }}" class="py-2 flex items-center justify-between gap-2">
                             <div class="min-w-0">
-                                <div class="truncate"><span class="font-mono">{{ $scan->code }}</span> · {{ $scan->product?->name }}</div>
-                                <div class="text-xs text-gray-500">{{ $scan->warehouse?->name }} · {{ $scan->created_at->format('d M H:i') }} · {{ $scan->user?->name }}</div>
+                                <div class="truncate"><span class="font-mono">{{ $refill->item?->code }}</span> · {{ $refill->item?->product?->name }}</div>
+                                <div class="text-xs text-gray-500">
+                                    {{ $refill->typeLabel() }}@if ($refill->source) {{ __('from :code', ['code' => $refill->source->code]) }}@endif
+                                    · {{ \App\Support\Quantity::format((float) $refill->quantity_base, $refill->item?->product?->baseUnit()) }}
+                                    · {{ $refill->warehouse?->name }} · {{ $refill->created_at->format('d M H:i') }} · {{ $refill->user?->name }}
+                                </div>
                             </div>
-                            <span class="whitespace-nowrap px-2 py-0.5 rounded-full text-xs font-medium {{ \App\Enums\ScanAction::REFILLED->color() }}">{{ __('Refill no. :n', ['n' => $scan->item?->refill_count]) }}</span>
+                            <span class="whitespace-nowrap px-2 py-0.5 rounded-full text-xs font-medium {{ \App\Enums\ScanAction::REFILLED->color() }}">{{ __('Refill no. :n', ['n' => $refill->refill_no]) }}</span>
                         </li>
                     @empty
                         <li class="py-6 text-center text-gray-500">{{ __('Nothing refilled yet.') }}</li>
@@ -82,7 +123,7 @@
                                     <td class="{{ $td }} whitespace-nowrap">{{ $r['emptied_at']?->format('d M Y') ?? '—' }}</td>
                                     <td class="{{ $td }} text-right tabular-nums">{{ $r['clients'] }}</td>
                                     <td class="{{ $td }} text-right tabular-nums">{{ $r['item']->refill_count }}</td>
-                                    <td class="{{ $td }} text-right"><button type="button" wire:click="refill({{ $r['item']->id }})" class="btn-primary px-3 py-1.5 text-xs"><i class="fas fa-fill-drip"></i>{{ __('Refilled') }}</button></td>
+                                    <td class="{{ $td }} text-right"><button type="button" wire:click="start({{ $r['item']->id }})" class="btn-primary px-3 py-1.5 text-xs"><i class="fas fa-fill-drip"></i>{{ __('Refill') }}</button></td>
                                 </tr>
                             @endforeach
                         </tbody>

@@ -7,6 +7,8 @@ namespace App\Services\ExistingSystem;
 use App\Enums\ScanAction;
 use App\Models\GoodsReceipt;
 use App\Models\GoodsReceiptLine;
+use App\Models\ItemDisposal;
+use App\Models\ItemRefill;
 use App\Models\MissingItem;
 use App\Models\OutboundTransaction;
 use App\Models\Product;
@@ -154,35 +156,50 @@ class Postings
      * for a refill. Their rule: residual = initial − configured deductions;
      * the residual is written off (or back) on their side.
      */
-    public function itemFinished(StockItem $item, ScanAction $action, float $residual): void
+    /**
+     * One fill of an item reconciled. Their rule: residual = initial − configured
+     * deductions; above their tolerance it is held for review (branch admin +
+     * Head Office). What was repacked out of a bulk item is reported apart, as
+     * their refill posting already moved it.
+     */
+    public function itemFinished(StockItem $item, ScanAction $action, ItemDisposal $disposal): void
     {
-        $cycle = $item->refill_count + 1; // the first fill is cycle 1, each refill starts a new one
-
-        $this->queue(self::ITEM_DISPOSAL, "{$item->code}:{$cycle}", '/v1/item-disposals', [
+        $this->queue(self::ITEM_DISPOSAL, "{$item->code}:{$disposal->fill_no}", '/v1/item-disposals', [
             'item_barcode' => $item->code,
-            'lifecycle_cycle_no' => $cycle,
+            'lifecycle_cycle_no' => $disposal->fill_no,
             'product_id' => $this->productExternalId($item->product_id),
-            'location' => Locations::forPosting(Warehouse::query()->find($item->warehouse_id)),
+            'pack_id' => $this->packExternalId($item->pack_id),
+            'location' => Locations::forPosting(Warehouse::query()->find($disposal->warehouse_id)),
             'outcome' => $action === ScanAction::DISPOSED ? 'FINISHED_DISPOSED' : 'FINISHED_NEEDS_REFILL',
-            'initial_quantity_base' => $this->decimal($item->initial_quantity),
-            'configured_deductions_base' => $this->decimal((float) $item->initial_quantity - $residual),
-            'residual_quantity_base' => $this->decimal($residual),
+            'initial_quantity_base' => $this->decimal($disposal->initial_quantity),
+            'configured_deductions_base' => $this->decimal($disposal->service_deductions),
+            'repacked_out_base' => $this->decimal($disposal->repacked_out),
+            'residual_quantity_base' => $this->decimal($disposal->residual),
+            'reason' => $disposal->reason,
             'customers_served' => $this->customersSinceLastFill($item),
-            'finished_at' => now()->toIso8601String(),
+            'finished_at' => $disposal->created_at->toIso8601String(),
             'actor_user_id' => $this->actor(),
         ]);
     }
 
-    public function itemRefilled(StockItem $item): void
+    /** A container filled again. Their rule: same barcode, refill_count + 1, source product given for a repack. */
+    public function itemRefilled(StockItem $item, ItemRefill $refill): void
     {
-        $this->queue(self::REFILL, "{$item->code}:{$item->refill_count}", '/v1/refills', [
+        $source = $refill->source;
+
+        $this->queue(self::REFILL, "{$item->code}:{$refill->refill_no}", '/v1/refills', [
             'item_barcode' => $item->code,
-            'refill_no' => $item->refill_count,
+            'refill_no' => $refill->refill_no,
+            'refill_type' => $refill->type === ItemRefill::REPACK ? 'REPACK' : 'PURCHASED',
             'product_id' => $this->productExternalId($item->product_id),
-            'location' => Locations::forPosting(Warehouse::query()->find($item->warehouse_id)),
             'pack_id' => $this->packExternalId($item->pack_id),
-            'quantity_base' => $this->decimal($item->initial_quantity),
-            'refilled_at' => now()->toIso8601String(),
+            'location' => Locations::forPosting(Warehouse::query()->find($refill->warehouse_id)),
+            'quantity_base' => $this->decimal($refill->quantity_base),
+            'source_product_id' => $source ? $this->productExternalId($source->product_id) : null,
+            'source_pack_id' => $source ? $this->packExternalId($source->pack_id) : null,
+            'source_item_barcode' => $source?->code,
+            'note' => $refill->note,
+            'refilled_at' => $refill->created_at->toIso8601String(),
             'actor_user_id' => $this->actor(),
         ]);
     }

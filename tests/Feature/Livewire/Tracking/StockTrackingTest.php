@@ -197,7 +197,7 @@ it('follows a refillable item through use, back to head office, refill and into 
         ->and($item->warehouse_id)->toBe($this->hq->id)
         ->and(qtyAt($this->product, $this->hq))->toBe(0);
 
-    Livewire::test(App\Livewire\Tracking\Refills::class)->assertSee($a)->call('scanned', $a)->assertSet('flash.type', 'success');
+    Livewire::test(App\Livewire\Tracking\Refills::class)->assertSee($a)->call('scanned', $a)->set('type', 'purchased')->call('save')->assertSet('flash.type', 'success');
 
     $item->refresh();
     expect($item->status)->toBe(ItemStatus::IN_STOCK)

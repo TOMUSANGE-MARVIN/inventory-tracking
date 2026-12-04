@@ -78,6 +78,7 @@ class ServiceUsages
             $usage = ServiceUsage::query()->create([
                 'service_line_id' => $line->id,
                 'stock_item_id' => $item->id,
+                'fill_no' => $item->fillNo(),
                 'product_id' => $item->product_id,
                 'warehouse_id' => $item->warehouse_id,
                 'stock_scan_id' => $scan->id,

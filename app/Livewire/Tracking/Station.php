@@ -48,6 +48,11 @@ class Station extends Component
 
     public ?int $reversingId = null;
 
+    /** An item that would be finished with a lot left: asked to confirm, with a reason. */
+    public ?int $confirmFinishId = null;
+
+    public string $finishReason = '';
+
     public string $reverseReason = '';
 
     public function mount(): void
@@ -147,10 +152,16 @@ class Station extends Component
     }
 
     /** Used up: refillable items go to "Needs refill", others are disposed of. */
-    private function finishItem(\App\Models\StockItem $item, StockTrackingService $service): void
+    private function finishItem(\App\Models\StockItem $item, StockTrackingService $service, bool $confirmed = false): void
     {
         try {
-            $service->finish($item);
+            $service->finish($item, reason: $confirmed ? trim($this->finishReason) : null, leftoverConfirmed: $confirmed);
+        } catch (\App\Exceptions\LeftoverAboveTolerance $e) {
+            $this->confirmFinishId = $item->id;
+            $this->finishReason = '';
+            $this->flash = ['type' => 'error', 'message' => $e->getMessage()];
+
+            return;
         } catch (Throwable $throwable) {
             $this->flash = ['type' => 'error', 'message' => $throwable->getMessage()];
 
@@ -159,10 +170,33 @@ class Station extends Component
 
         $clients = (int) StockScan::query()->where('stock_item_id', $item->id)->where('action', ScanAction::SERVED_CLIENT)->sum('quantity');
         $this->lastServeId = null;
+        $this->reset('confirmFinishId', 'finishReason');
         $this->flash = ['type' => 'success', 'message' => ($item->product->is_refillable
             ? __(':code – :product is empty and waiting for a refill (same barcode).', ['code' => $item->code, 'product' => $item->product->name])
             : __(':code – :product is finished and disposed of.', ['code' => $item->code, 'product' => $item->product->name]))
             . ' ' . trans_choice('It served :n client.|It served :n clients.', $clients, ['n' => $clients])];
+    }
+
+    /** Finish anyway, with a reason (their system holds it for review). */
+    public function confirmFinish(StockTrackingService $service): void
+    {
+        $item = $this->confirmFinishId ? \App\Models\StockItem::query()->find($this->confirmFinishId) : null;
+        if (! $item || ! Branches::allows($item->warehouse_id)) {
+            return;
+        }
+        if (trim($this->finishReason) === '') {
+            $this->flash = ['type' => 'error', 'message' => __('Say why there is so much left, e.g. spilled, expired or the wrong item was scanned.')];
+
+            return;
+        }
+
+        $this->finishItem($item, $service, confirmed: true);
+    }
+
+    public function cancelFinish(): void
+    {
+        $this->reset('confirmFinishId', 'finishReason');
+        $this->flash = null;
     }
 
     /** "Mark as done" for the item just scanned for a client. */
@@ -331,6 +365,7 @@ class Station extends Component
                 'in_use' => $worker ? null : ['box-open', __('Open (put into use)'), 'bg-blue-100 text-blue-800'],
             ]),
             'lastItem' => $last?->item,
+            'confirmItem' => $this->confirmFinishId ? \App\Models\StockItem::query()->with('product:id,name')->find($this->confirmFinishId) : null,
             'servedToday' => (int) Branches::scope(StockScan::query())->tap($mine)
                 ->where('action', ScanAction::SERVED_CLIENT)->whereDate('created_at', today())->sum('quantity'),
             'recent' => $recent,

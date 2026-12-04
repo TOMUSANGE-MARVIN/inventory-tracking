@@ -17,7 +17,7 @@ class ServiceUsage extends Model
     public const REVERSED = 'reversed';
 
     protected $fillable = [
-        'service_line_id', 'stock_item_id', 'product_id', 'warehouse_id', 'stock_scan_id', 'user_id',
+        'service_line_id', 'stock_item_id', 'fill_no', 'product_id', 'warehouse_id', 'stock_scan_id', 'user_id',
         'service_quantity_base', 'quantity_base', 'allocation_group_size',
         'status', 'reversed_by', 'reversed_at', 'reversal_reason',
     ];

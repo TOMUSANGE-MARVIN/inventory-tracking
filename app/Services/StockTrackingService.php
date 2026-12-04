@@ -7,6 +7,9 @@ namespace App\Services;
 use App\Enums\ItemStatus;
 use App\Enums\ScanAction;
 use App\Enums\TransferStatus;
+use App\Exceptions\LeftoverAboveTolerance;
+use App\Models\ItemDisposal;
+use App\Models\ItemRefill;
 use App\Models\MissingItem;
 use App\Models\Product;
 use App\Models\ProductPack;
@@ -302,7 +305,7 @@ class StockTrackingService
     }
 
     /** Record what happens to an item at the location it is at. */
-    public function record(StockItem $item, ScanAction $action, ?string $note = null): StockItem
+    public function record(StockItem $item, ScanAction $action, ?string $note = null, ?string $reason = null): StockItem
     {
         [$from, $to] = match ($action) {
             ScanAction::IN_USE => [ItemStatus::IN_STOCK, ItemStatus::IN_USE],
@@ -324,7 +327,7 @@ class StockTrackingService
             ]));
         }
 
-        return DB::transaction(function () use ($item, $action, $to, $note): StockItem {
+        return DB::transaction(function () use ($item, $action, $to, $note, $reason): StockItem {
             // An opened item still counts as the branch's stock until it is used to completion.
             if ($action === ScanAction::IN_USE) {
                 $item->update(['status' => $to]);
@@ -333,15 +336,30 @@ class StockTrackingService
                 return $item;
             }
 
-            // Finished: services have already deducted what they used; what is left is written off.
-            // More used than the pack held (negative): the over-deduction is written back.
-            $leftover = round((float) $item->initial_quantity - (float) $item->used_quantity, 3);
+            // Finished: services and repacks have already deducted what they took; what is left is
+            // written off. More used than the fill held (negative): the over-deduction is written back.
+            $fill = $this->fillFigures($item);
+            $leftover = $fill['residual'];
             $this->removeStock($item->product_id, $item->warehouse_id, 1, $leftover);
             Product::query()->whereKey($item->product_id)->decrement('quantity');
 
+            $disposal = ItemDisposal::query()->create([
+                'stock_item_id' => $item->id,
+                'fill_no' => $item->fillNo(),
+                'outcome' => $action === ScanAction::DISPOSED ? ItemDisposal::DISPOSED : ItemDisposal::NEEDS_REFILL,
+                'warehouse_id' => $item->warehouse_id,
+                'initial_quantity' => $item->initial_quantity,
+                'service_deductions' => $fill['services'],
+                'repacked_out' => $fill['repacked'],
+                'residual' => $leftover,
+                'above_tolerance' => $fill['percent'] !== null && abs($fill['percent']) > self::residualTolerance(),
+                'reason' => $reason,
+                'user_id' => auth()->id(),
+            ]);
+
             $item->update(['status' => $to, 'used_quantity' => $item->initial_quantity]);
-            $this->log($item, $item->warehouse_id, $action, null, $note, base: $leftover);
-            $this->postings()->itemFinished($item, $action, $leftover);
+            $this->log($item, $item->warehouse_id, $action, null, trim(($note ?? '') . ' ' . ($reason ?? '')) ?: null, base: $leftover);
+            $this->postings()->itemFinished($item, $action, $disposal);
 
             return $item;
         });
@@ -378,13 +396,55 @@ class StockTrackingService
      * An item in use is used up: refillable products wait for a refill (same
      * barcode), everything else is disposed of.
      */
-    public function finish(StockItem $item, ?string $note = null): StockItem
+    public function finish(StockItem $item, ?string $note = null, ?string $reason = null, bool $leftoverConfirmed = false): StockItem
     {
-        return $this->record($item, $item->product?->is_refillable ? ScanAction::RETURNED_FOR_REFILL : ScanAction::DISPOSED, $note);
+        // A lot left after services were recorded on it: probably the wrong item, or uses not scanned.
+        // Their system holds such a disposal for review, so ask first and keep the reason.
+        $fill = $this->fillFigures($item);
+        if (! $leftoverConfirmed && $fill['services'] + $fill['repacked'] > 0 && $fill['percent'] > self::residualTolerance()) {
+            throw new LeftoverAboveTolerance($fill['residual'], $fill['percent'], __(':code should still have :left (:pct%) in it by what was recorded. Finish it anyway?', [
+                'code' => $item->code,
+                'left' => \App\Support\Quantity::format($fill['residual'], $item->product?->baseUnit()),
+                'pct' => round($fill['percent']),
+            ]));
+        }
+
+        return $this->record($item, $item->product?->is_refillable ? ScanAction::RETURNED_FOR_REFILL : ScanAction::DISPOSED, $note, $reason);
     }
 
-    /** An empty refillable item has been refilled where it is: back into stock under the same barcode. */
-    public function refill(StockItem $item, ?string $note = null): StockItem
+    /** Residual (as % of the fill) above which a finish is checked; keep in step with their tolerance. */
+    public static function residualTolerance(): float
+    {
+        return (float) config('existing_system.residual_tolerance_percent', 15);
+    }
+
+    /**
+     * The current fill of an item: what services and repacks took out of it,
+     * and what is left (negative: more taken than it held).
+     *
+     * @return array{services: float, repacked: float, residual: float, percent: ?float}
+     */
+    public function fillFigures(StockItem $item): array
+    {
+        // Everything taken out of the item is in used_quantity; repacks are recorded apart, the rest is services.
+        $repacked = (float) ItemRefill::query()->where('source_item_id', $item->id)->where('source_fill_no', $item->fillNo())->sum('quantity_base');
+        $residual = round((float) $item->initial_quantity - (float) $item->used_quantity, 3);
+
+        return [
+            'services' => round((float) $item->used_quantity - $repacked, 3),
+            'repacked' => round($repacked, 3),
+            'residual' => $residual,
+            'percent' => (float) $item->initial_quantity > 0 ? round($residual / (float) $item->initial_quantity * 100, 1) : null,
+        ];
+    }
+
+    /**
+     * An empty refillable item has been refilled where it is: back into stock
+     * under the same barcode. Repacked from a bulk item at the same location
+     * (which goes down by the amount), or a bought refill. A container may be
+     * filled less than full.
+     */
+    public function refill(StockItem $item, ?string $note = null, string $type = ItemRefill::PURCHASED, ?float $quantity = null, ?StockItem $source = null): StockItem
     {
         if ($item->status !== ItemStatus::FINISHED_REFILL || $item->warehouse_id === null) {
             throw new RuntimeException(__(':code is :status (:where) – only items waiting for a refill can be refilled.', [
@@ -394,13 +454,68 @@ class StockTrackingService
             ]));
         }
 
-        return DB::transaction(function () use ($item, $note): StockItem {
-            // Filled again to its pack size: a new fill, nothing used of it yet.
-            $item->update(['status' => ItemStatus::IN_STOCK, 'refill_count' => $item->refill_count + 1, 'used_quantity' => 0]);
-            $this->addStock($item->product_id, $item->warehouse_id, 1, (float) $item->initial_quantity);
+        $capacity = $item->capacity();
+        $quantity = round($quantity ?? $capacity, 3);
+        $unit = $item->product?->baseUnit();
+
+        if ($quantity <= 0) {
+            throw new RuntimeException(__('Enter how much was filled.'));
+        }
+        if ($quantity > $capacity + 0.0005) {
+            throw new RuntimeException(__(':code holds :max; it cannot take :n.', ['code' => $item->code, 'max' => \App\Support\Quantity::format($capacity, $unit), 'n' => \App\Support\Quantity::format($quantity, $unit)]));
+        }
+        if (! in_array($type, [ItemRefill::REPACK, ItemRefill::PURCHASED], true)) {
+            throw new RuntimeException(__('Say how it was refilled: repacked from bulk, or a bought refill.'));
+        }
+
+        if ($type === ItemRefill::REPACK) {
+            if (! $source) {
+                throw new RuntimeException(__('Scan the bulk item it was refilled from.'));
+            }
+            if ($source->id === $item->id) {
+                throw new RuntimeException(__('A container cannot be refilled from itself.'));
+            }
+            if ($source->warehouse_id !== $item->warehouse_id || ! in_array($source->status, [ItemStatus::IN_STOCK, ItemStatus::IN_USE], true)) {
+                throw new RuntimeException(__(':code must be in stock or in use at :where to refill from it.', ['code' => $source->code, 'where' => $item->warehouse?->name]));
+            }
+            if ($source->product?->baseUnit() !== $unit) {
+                throw new RuntimeException(__(':source is measured in :a, :product in :b.', ['source' => $source->product?->name, 'a' => $source->product?->baseUnit(), 'product' => $item->product?->name, 'b' => $unit]));
+            }
+            if ($source->remainingQuantity() + 0.0005 < $quantity) {
+                throw new RuntimeException(__(':code has only :left left.', ['code' => $source->code, 'left' => \App\Support\Quantity::format($source->remainingQuantity(), $unit)]));
+            }
+        }
+
+        return DB::transaction(function () use ($item, $note, $type, $quantity, $source): StockItem {
+            if ($source) {
+                // The bulk item is opened if sealed, and gives up what went into the container.
+                if ($source->status === ItemStatus::IN_STOCK) {
+                    $this->record($source, ScanAction::IN_USE);
+                }
+                $source->update(['used_quantity' => round((float) $source->used_quantity + $quantity, 3)]);
+                $this->removeStock($source->product_id, $source->warehouse_id, 0, $quantity);
+                $this->log($source, $source->warehouse_id, ScanAction::REPACKED, null, __('Into :code', ['code' => $item->code]), base: $quantity);
+            }
+
+            // A new fill, nothing used of it yet.
+            $item->update(['status' => ItemStatus::IN_STOCK, 'refill_count' => $item->refill_count + 1, 'initial_quantity' => $quantity, 'used_quantity' => 0]);
+            $this->addStock($item->product_id, $item->warehouse_id, 1, $quantity);
             Product::query()->whereKey($item->product_id)->increment('quantity');
-            $this->log($item, $item->warehouse_id, ScanAction::REFILLED, null, $note);
-            $this->postings()->itemRefilled($item);
+            $this->log($item, $item->warehouse_id, ScanAction::REFILLED, null, $note, base: $quantity);
+
+            $refill = ItemRefill::query()->create([
+                'stock_item_id' => $item->id,
+                'refill_no' => $item->refill_count,
+                'type' => $type,
+                'quantity_base' => $quantity,
+                'source_item_id' => $source?->id,
+                'source_product_id' => $source?->product_id,
+                'source_fill_no' => $source?->fillNo(),
+                'warehouse_id' => $item->warehouse_id,
+                'user_id' => auth()->id(),
+                'note' => $note,
+            ]);
+            $this->postings()->itemRefilled($item, $refill);
 
             return $item;
         });
