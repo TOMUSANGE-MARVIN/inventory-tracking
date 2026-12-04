@@ -27,6 +27,14 @@ class ExistingSystemSync extends Command
 
         $results = $sync->run($only);
 
+        // New suppliers sent from emergency purchases: has their system matched or created them yet?
+        if ($only === null || in_array('suppliers', $only, true)) {
+            $resolved = app(\App\Services\SupplierSubmissions::class)->refresh();
+            if ($resolved > 0) {
+                $this->info("{$resolved} supplier submission(s) resolved.");
+            }
+        }
+
         $this->table(['Resource', 'Status', 'Records', 'Problem'], collect($results)->map(fn ($state, $resource) => [
             $resource, $state->status, $state->records, (string) $state->error,
         ])->values()->all());

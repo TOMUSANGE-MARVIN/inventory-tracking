@@ -12,6 +12,7 @@ module scans ──► Postings ──► outbound_transactions ──(POST, eve
 ```
 
 - **Bookings.** The scan station reads the branch's open service lines from `/v1/service-transactions?branch_id=…` when it opens, every minute while open, and on Refresh (at most every 30 seconds). Lines no longer listed are closed. If their system can't be reached, the last copy is used and the station says so.
+- **Supplier submissions.** After each sync, accepted submissions are checked with `GET /v1/supplier-submissions/{ref}`. Once their system has matched or created the supplier, its id becomes a supplier here, and the purchases waiting on it get that supplier.
 - **Reading.** `ReferenceSync` copies branches, roles, users, products (with packs and manufacturer barcodes), services (with grams), suppliers, purchase orders, requisitions, transfers and stock levels. Records are matched by their id, so re-running only updates what changed. A record that refers to something not copied yet is skipped and reported, and the rest still go through.
 - **Writing.** Each tracking action queues one posting in the same database transaction as the action itself:
 
@@ -26,6 +27,8 @@ module scans ──► Postings ──► outbound_transactions ──(POST, eve
   | Missing item written off, or found at a location | `/v1/missing-item-confirmations` |
   | Item used on a booked service | `/v1/service-usage-events` |
   | Usage reversed (service cancelled) | `/v1/service-usage-events/{ref}/reversal` |
+  | New supplier met on an emergency purchase | `/v1/supplier-submissions` |
+  | Emergency purchase, bought and in stock | `/v1/emergency-purchases` |
 
   `OutboundSender` sends postings oldest first, each with its own `Idempotency-Key`.
 - **Ordering.** A posting that depends on another, such as a receipt on its dispatch, waits until that one is accepted.
@@ -89,10 +92,21 @@ module scans ──► Postings ──► outbound_transactions ──(POST, eve
 
     The workbook says "repack from bulk product or purchased refill" and "source product given for REPACK", but gives no field names. We assume their system takes the bulk amount off the source product. A bought refill carries no cost or supplier yet.
 19. **Residual tolerance.** Their system holds a disposal for review when the residual is above its tolerance, which the workbook doesn't give. Locally, finishing an item with more than `EXISTING_SYSTEM_RESIDUAL_TOLERANCE` percent (default 15) left asks the person to confirm and give a reason. This applies only when services or repacks were recorded on that fill. We read `PENDING_REVIEW` from `data.status` in their answer and show it in the Usage report.
-20. **Updates only.** `updated_since` isn't used yet. Every sync reads everything, which is fine at the current data size.
+20. **Emergency purchases.** The flow in the module:
+    - **Request:** a branch (not Head Office) asks for the purchase.
+    - **Approval:** a branch admin of that branch, or a super admin, approves it with an `approved_maximum`. Nobody approves their own request.
+    - **Purchase:** someone other than the approver records it, with the amount paid, the supplier, and a receipt photo or `missing_receipt` with a reason. If the amount paid is over the maximum, an approver other than the purchaser accepts it first.
+    - **Posting:** the stock goes in at the branch, labelled or counted, and the purchase is posted.
+
+    The body carries the branch, product, pack, packs, base quantity, `actual_amount`, `approved_maximum`, `over_limit_approved_by`, `supplier_id` or `supplier_submission_ref`, `receipt_image_url`, `missing_receipt` and its reason, the requester, approver and purchaser, the times and the barcodes. The receipt image reference we send is a signed link to the photo in the module. Their workbook says only "receipt image reference", so they need to say whether they want the file uploaded instead. The variance against `reference_price` is shown in the module and not posted. Until roles are mapped (7), "approval role" means our admin and branch-admin roles. Their role permission `PURCHASE.EMERGENCY.APPROVE` isn't used yet.
+21. **Supplier submissions.**
+    - **Body:** `module_supplier_ref`, `name` (100 characters at most), `phone` (E.164; Ugandan `07…` numbers are converted), `tin`, `branch_id` and `is_emergency_supplier`.
+    - **Duplicates:** we refuse locally a name, phone or TIN that matches a supplier we already have, and reuse an open submission with the same name.
+    - **Their answer:** we assume `GET /v1/supplier-submissions/{transaction_reference}` returns `status` (`MATCHED`, `CREATED`, `PENDING_REVIEW` or `REJECTED`) and `supplier_id`.
+    - **Purchases with a new supplier:** these wait until the submission is accepted, and refer to it by `supplier_submission_ref`.
+22. **Updates only.** `updated_since` isn't used yet. Every sync reads everything, which is fine at the current data size.
 
 ## Not built yet
 
 - Undoing a goods receipt. Their API has no reversal endpoint for receipts, so a wrong receipt has to be corrected in their system.
-- Emergency purchases and supplier submissions.
 - Stock-take adjustments.

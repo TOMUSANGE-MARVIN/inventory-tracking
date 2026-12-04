@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\ExistingSystem;
 
 use App\Enums\ScanAction;
+use App\Models\EmergencyPurchase;
 use App\Models\GoodsReceipt;
 use App\Models\GoodsReceiptLine;
 use App\Models\ItemDisposal;
@@ -16,6 +17,7 @@ use App\Models\ProductPack;
 use App\Models\ServiceUsage;
 use App\Models\StockItem;
 use App\Models\StockScan;
+use App\Models\SupplierSubmission;
 use App\Models\Transfer;
 use App\Models\TransferDetails;
 use App\Models\TransferRequest;
@@ -52,6 +54,10 @@ class Postings
     public const SERVICE_USAGE = 'service_usage';
 
     public const SERVICE_USAGE_REVERSAL = 'service_usage_reversal';
+
+    public const SUPPLIER_SUBMISSION = 'supplier_submission';
+
+    public const EMERGENCY_PURCHASE = 'emergency_purchase';
 
     /**
      * Goods received at Head Office against a purchase order. Their rules:
@@ -269,6 +275,63 @@ class Postings
             'approver_user_id' => $this->actor(),
             'reversed_at' => $usage->reversed_at?->toIso8601String(),
         ], dependsOn: $event);
+    }
+
+    /** A supplier their system does not know yet: it matches or creates one (or holds it for Finance). */
+    public function supplierSubmitted(SupplierSubmission $submission): OutboundTransaction
+    {
+        $submission->loadMissing('warehouse');
+
+        return $this->queue(self::SUPPLIER_SUBMISSION, $submission->reference, '/v1/supplier-submissions', [
+            'module_supplier_ref' => $submission->reference,
+            'name' => $submission->name,
+            'phone' => $submission->phone,
+            'tin' => $submission->tin,
+            'branch_id' => Locations::forPosting($submission->warehouse),
+            'is_emergency_supplier' => true,
+            'actor_user_id' => $this->actor(),
+        ]);
+    }
+
+    /**
+     * An approved emergency purchase, bought and in the branch's stock. Their
+     * system posts it at the actual amount paid (Dr branch inventory / Cr
+     * branch petty cash); the variance against the reference price is only
+     * reported. A new supplier is referred to by its submission, which must
+     * reach them first.
+     *
+     * @param Collection<int, StockItem> $items labelled units (none for a counted product)
+     */
+    public function emergencyPurchased(EmergencyPurchase $purchase, Collection $items): void
+    {
+        $purchase->loadMissing('warehouse', 'supplier', 'submission', 'product');
+        $user = fn (?string $id) => $id ? $this->numeric(User::query()->whereKey($id)->value('external_id')) : null;
+        $net = $purchase->product->netQuantity($purchase->pack);
+
+        $this->queue(self::EMERGENCY_PURCHASE, (string) $purchase->id, '/v1/emergency-purchases', [
+            'module_purchase_id' => $purchase->id,
+            'module_reference' => $purchase->reference,
+            'branch_id' => Locations::forPosting($purchase->warehouse),
+            'product_id' => $this->productExternalId($purchase->product_id),
+            'pack_id' => $this->packExternalId($purchase->pack_id),
+            'quantity_packs' => $purchase->quantity_packs,
+            'quantity_base' => $this->decimal($purchase->quantity_packs * $net),
+            'actual_amount' => number_format((float) $purchase->actual_amount, 2, '.', ''),
+            'approved_maximum' => number_format((float) $purchase->approved_maximum, 2, '.', ''),
+            'over_limit_approved_by' => $user($purchase->over_limit_approved_by),
+            'supplier_id' => $this->numeric($purchase->supplier?->external_id),
+            'supplier_submission_ref' => $purchase->supplier?->external_id ? null : $purchase->submission?->reference,
+            'receipt_image_url' => $purchase->receipt_path ? \Illuminate\Support\Facades\URL::signedRoute('emergency-purchases.receipt', $purchase) : null,
+            'missing_receipt' => $purchase->missing_receipt,
+            'missing_receipt_reason' => $purchase->missing_receipt_reason,
+            'reason' => $purchase->reason,
+            'requested_by' => $user($purchase->requested_by),
+            'approver_user_id' => $user($purchase->approved_by),
+            'purchaser_user_id' => $user($purchase->purchased_by),
+            'approved_at' => $purchase->approved_at?->toIso8601String(),
+            'purchased_at' => $purchase->purchased_at?->toIso8601String(),
+            'item_barcodes' => $items->pluck('code')->sort()->values()->all(),
+        ], dependsOn: $purchase->supplier?->external_id ? null : $purchase->submission?->posting());
     }
 
     // ---------------------------------------------------------------- Helpers

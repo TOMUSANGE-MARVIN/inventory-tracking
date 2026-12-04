@@ -55,6 +55,17 @@ class HttpExistingSystemClient implements ExistingSystemClient
         );
     }
 
+    public function get(string $path): array
+    {
+        $response = $this->send('GET', $path, fn (PendingRequest $r, string $url) => $r->get($url));
+
+        if (! $response->successful()) {
+            throw new ExistingSystemException($this->describe($response), $response->status());
+        }
+
+        return (array) ($response->json('data') ?? $response->json() ?? []);
+    }
+
     /** @param callable(PendingRequest, string): Response $call */
     private function send(string $method, string $path, callable $call, bool $retriedAuth = false): Response
     {

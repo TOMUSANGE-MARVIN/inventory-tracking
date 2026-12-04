@@ -153,6 +153,11 @@ it('marks a resource failed when the existing system cannot be reached', functio
         {
             throw new LogicException('not used');
         }
+
+        public function get(string $path): array
+        {
+            throw new LogicException('not used');
+        }
     });
 
     $this->artisan('existing-system:sync', ['resource' => ['branches']])->assertFailed();

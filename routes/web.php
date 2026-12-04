@@ -126,6 +126,10 @@ Route::prefix('install')->name('installation.')->group(function () {
 
 Route::get('/', fn () => redirect()->route('dashboard'));
 
+// Receipt photos of emergency purchases, by signed link (also given to the existing system).
+Route::get('/receipts/emergency/{purchase}', App\Http\Controllers\EmergencyPurchaseReceiptController::class)
+    ->middleware('signed')->name('emergency-purchases.receipt');
+
 // Workers (and admins) at the scan station: record each client worked on with an item.
 Route::group(['prefix' => 'admin', 'middleware' => ['auth', 'auth.session', 'role:admin|branch-admin|worker']], function () {
     Route::livewire('/tracking/station', TrackingStation::class)->name('tracking.station');
@@ -153,6 +157,7 @@ Route::group(['prefix' => 'admin', 'middleware' => ['auth', 'auth.session', 'wor
         Route::livewire('/labels', TrackingLabels::class)->name('labels');
         Route::livewire('/refills', App\Livewire\Tracking\Refills::class)->name('refills');
         Route::livewire('/missing', App\Livewire\Tracking\Missing::class)->name('missing');
+        Route::livewire('/emergency-purchases', App\Livewire\Tracking\EmergencyPurchases::class)->name('emergency');
     });
 });
 

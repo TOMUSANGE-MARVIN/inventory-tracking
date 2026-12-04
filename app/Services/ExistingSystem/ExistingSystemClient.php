@@ -28,4 +28,14 @@ interface ExistingSystemClient
      * @throws ExistingSystemException
      */
     public function post(string $path, array $payload, string $idempotencyKey): PostResult;
+
+    /**
+     * Read one record, e.g. get('/v1/supplier-submissions/SUB-1'). Returns its data.
+     *
+     *
+     * @throws ExistingSystemException when the call fails
+     *
+     * @return array<string, mixed>
+     */
+    public function get(string $path): array;
 }

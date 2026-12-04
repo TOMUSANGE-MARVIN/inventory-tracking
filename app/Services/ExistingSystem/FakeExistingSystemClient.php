@@ -90,6 +90,28 @@ class FakeExistingSystemClient implements ExistingSystemClient
         return $answer;
     }
 
+    /** @var array<string, array<string, mixed>> answers to get(), by path */
+    public array $getAnswers = [];
+
+    /**
+     * One record. A supplier submission not set up here comes back created,
+     * with a new supplier id, as their system would for an unknown supplier.
+     */
+    public function get(string $path): array
+    {
+        if ($this->listFailure) {
+            throw $this->listFailure;
+        }
+        if (isset($this->getAnswers[$path])) {
+            return $this->getAnswers[$path];
+        }
+        if (str_starts_with($path, '/v1/supplier-submissions/')) {
+            return $this->getAnswers[$path] = ['submission_reference' => basename($path), 'status' => 'CREATED', 'supplier_id' => 900 + ++$this->sequence];
+        }
+
+        throw new ExistingSystemException("HTTP 404 NOT_FOUND: {$path}", 404);
+    }
+
     /** Make the next posting get this answer (or throw this exception, as if their system were down). */
     public function respondNextWith(PostResult|ExistingSystemException $answer): static
     {
