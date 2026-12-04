@@ -13,7 +13,15 @@
                             ])><i class="fas fa-{{ $icon }}"></i>{{ $label }}</button>
                         @endforeach
                     </div>
-                    @if ($action === 'served_client')
+                    @if ($action === 'served_client' && $line)
+                        <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-teal-50 dark:bg-teal-900/20 p-3">
+                            <div class="text-sm text-teal-900 dark:text-teal-200">
+                                <div class="font-medium">{{ __('Booking :ref – :service', ['ref' => $line->booking_number ?? $line->external_id, 'service' => $line->service?->name ?? __('service')]) }}</div>
+                                <div class="text-xs opacity-80">{{ __('Scan every item used on this client. Each item once.') }}</div>
+                            </div>
+                            <button type="button" wire:click="clearLine" class="btn-secondary py-1.5 text-sm"><i class="fas fa-check"></i>{{ __('Done with this booking') }}</button>
+                        </div>
+                    @elseif ($action === 'served_client')
                         <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-teal-50 dark:bg-teal-900/20 p-3">
                             <div class="text-sm text-teal-900 dark:text-teal-200">
                                 <div class="font-medium">{{ __('Scan the item each time it is used on a client') }}</div>
@@ -33,6 +41,43 @@
                     @endif
                     <p class="text-xs text-gray-500">{{ __('The item\'s label tells the system which branch it is at.') }}</p>
                 </div>
+
+                @if ($action === 'served_client' && $branches->isNotEmpty())
+                    <div class="panel p-4 space-y-2" wire:poll.60s="refreshBookings">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <h3 class="font-semibold text-gray-900 dark:text-gray-100">{{ __('Today\'s bookings') }}</h3>
+                            <div class="flex items-center gap-2">
+                                @if ($branches->count() > 1)
+                                    <select wire:model.live="branchId" aria-label="{{ __('Branch') }}" class="form-field py-1 text-sm">
+                                        @foreach ($branches as $b)
+                                            <option value="{{ $b->id }}">{{ $b->name }}</option>
+                                        @endforeach
+                                    </select>
+                                @endif
+                                <button type="button" wire:click="refreshBookings(true)" class="btn-secondary py-1 text-sm" aria-label="{{ __('Refresh bookings') }}"><i class="fas fa-sync-alt" wire:loading.class="fa-spin" wire:target="refreshBookings"></i></button>
+                            </div>
+                        </div>
+                        @if ($bookingsError)
+                            <p class="text-xs text-amber-800 bg-amber-50 dark:bg-amber-900/20 dark:text-amber-200 rounded-lg px-2 py-1"><i class="fas fa-exclamation-triangle mr-1"></i>{{ __('Could not reach the existing system; showing the bookings last received.') }}</p>
+                        @endif
+                        <ul class="max-h-72 overflow-y-auto divide-y divide-gray-100 dark:divide-gray-800 rounded-xl border border-gray-200 dark:border-gray-800">
+                            @forelse ($lines as $l)
+                                <li wire:key="sl-{{ $l->id }}">
+                                    <button type="button" wire:click="pickLine({{ $l->id }})" @class(['w-full text-left px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-0.5 hover:bg-gray-50 dark:hover:bg-gray-800/50', 'bg-teal-50 dark:bg-teal-900/20 ring-2 ring-inset ring-teal-500' => $lineId === $l->id])>
+                                        <span class="font-mono text-sm font-semibold text-gray-900 dark:text-white">{{ $l->booking_number ?? $l->external_id }}</span>
+                                        <span class="flex-1 min-w-0 truncate text-sm text-gray-700 dark:text-gray-300">{{ $l->service?->name ?? __('Unknown service') }}</span>
+                                        <span class="text-xs text-gray-500">{{ $l->staffName() }} · {{ $l->statusLabel() }}</span>
+                                        @if ($l->usages->isNotEmpty())
+                                            <span class="w-full text-xs text-teal-800 dark:text-teal-300"><i class="fas fa-check mr-1"></i>{{ $l->usages->map(fn ($u) => $u->product?->name . ' ' . $u->item?->code)->join(', ') }}</span>
+                                        @endif
+                                    </button>
+                                </li>
+                            @empty
+                                <li class="px-3 py-4 text-center text-sm text-gray-500">{{ __('No clients checked in at this branch right now. Without a booking, scans count clients only and nothing is deducted in the existing system.') }}</li>
+                            @endforelse
+                        </ul>
+                    </div>
+                @endif
 
                 <x-tracking.scanner id="station-reader" />
                 <x-tracking.flash :flash="$flash" />
@@ -59,6 +104,21 @@
                             <div>
                                 <div class="text-gray-900 dark:text-gray-100"><span class="font-mono">{{ $scan->code }}</span> · {{ $scan->product?->name }}</div>
                                 <div class="text-xs text-gray-500">{{ $scan->warehouse?->name }} · {{ $scan->created_at->format('d M H:i') }} · {{ $scan->user?->name }}@if ($scan->station) · {{ $scan->station }}@endif</div>
+                                @if ($usage = $usages->get($scan->id))
+                                    <div class="text-xs text-teal-800 dark:text-teal-300">
+                                        {{ __('Booking :ref', ['ref' => $usage->line?->booking_number ?? $usage->line?->external_id]) }} · {{ \App\Support\Quantity::format((float) $usage->quantity_base, $scan->product?->baseUnit()) }}
+                                        @if (! $worker && $reversingId !== $usage->id)
+                                            · <button type="button" wire:click="startReverse({{ $usage->id }})" class="text-red-700 hover:underline">{{ __('Reverse') }}</button>
+                                        @endif
+                                    </div>
+                                    @if ($reversingId === $usage->id)
+                                        <div class="mt-1 flex flex-wrap gap-1">
+                                            <input type="text" wire:model="reverseReason" placeholder="{{ __('Why? e.g. service cancelled') }}" class="form-field py-1 text-xs flex-1 min-w-40">
+                                            <button type="button" wire:click="reverse" class="btn-primary bg-red-600 hover:bg-red-700 py-1 px-2 text-xs">{{ __('Reverse') }}</button>
+                                            <button type="button" wire:click="cancelReverse" class="btn-secondary py-1 px-2 text-xs">{{ __('Cancel') }}</button>
+                                        </div>
+                                    @endif
+                                @endif
                             </div>
                             <span class="whitespace-nowrap px-2 py-0.5 rounded-full text-xs font-medium {{ $scan->action->color() }}">{{ $scan->action->label() }}@if ($scan->action === \App\Enums\ScanAction::SERVED_CLIENT && $scan->quantity > 1) ×{{ $scan->quantity }}@endif</span>
                         </li>

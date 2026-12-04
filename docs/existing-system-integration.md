@@ -11,6 +11,7 @@ existing system API ──(GET, every 5 min)──► ReferenceSync ──► mo
 module scans ──► Postings ──► outbound_transactions ──(POST, every minute)──► OutboundSender ──► existing system API
 ```
 
+- **Bookings.** The scan station reads the branch's open service lines from `/v1/service-transactions?branch_id=…` when it opens, every minute while open, and on Refresh (at most every 30 seconds). Lines no longer listed are closed. If their system can't be reached, the last copy is used and the station says so.
 - **Reading.** `ReferenceSync` copies branches, roles, users, products (with packs and manufacturer barcodes), services (with grams), suppliers, purchase orders, requisitions, transfers and stock levels. Records are matched by their id, so re-running only updates what changed. A record that refers to something not copied yet is skipped and reported, and the rest still go through.
 - **Writing.** Each tracking action queues one posting in the same database transaction as the action itself:
 
@@ -23,6 +24,8 @@ module scans ──► Postings ──► outbound_transactions ──(POST, eve
   | Finished item | `/v1/item-disposals` |
   | Refill | `/v1/refills` |
   | Missing item written off, or found at a location | `/v1/missing-item-confirmations` |
+  | Item used on a booked service | `/v1/service-usage-events` |
+  | Usage reversed (service cancelled) | `/v1/service-usage-events/{ref}/reversal` |
 
   `OutboundSender` sends postings oldest first, each with its own `Idempotency-Key`.
 - **Ordering.** A posting that depends on another, such as a receipt on its dispatch, waits until that one is accepted.
@@ -60,11 +63,21 @@ module scans ──► Postings ──► outbound_transactions ──(POST, eve
 10. **Goods receipt request body.** Each line carries `line_id` (the purchase order line), `pack_id`, `delivered_packs`, `accepted_packs`, `rejected_packs`, `rejection_reason`, `accepted_base_quantity`, `unit_cost_per_pack`, `over_delivery_approved` and its approver, `barcodes_generated`, `single_use_quantity` and the item barcodes. The workbook gives the rules but not these names. We assume their system replies to an over-delivery that wasn't approved with a 4xx error.
 11. **Receiving without a purchase order.** *Receive new stock* (opening stock, direct deliveries) adds stock in the module only and posts nothing. Their workbook mentions an "approved direct receipt" but doesn't say how it is posted.
 12. **Missing-item confirmation body.** One posting per case: a labelled unit, or the packs a counted line came up short. It carries `module_missing_id`, `module_dispatch_id`, `product_id`, `pack_id`, `item_barcode` (null for counted packs), `empty_container`, `quantity_packs`, `quantity_base`, `outcome` (`WRITE_OFF` or `FOUND_AT_LOCATION`), `found_location`, `reason`, `approver_user_id` and `decided_at`. It waits until the transfer receipt that reported the item missing is accepted. Their workbook gives the outcomes and the approval rule but not these names. We send `module_dispatch_id` rather than their dispatch reference, and only super admins can decide, until their approval roles are mapped (see 7).
-13. **Updates only.** `updated_since` isn't used yet. Every sync reads everything, which is fine at the current data size.
+13. **Service transaction records.** Each has `service_line_id` (or `id`), `booking_number`, `branch_id`, `business_date`, `service_id`, `staff_employee_id`, `status` and `client_reference`. Users may carry an `employee_id`, so a worker's own bookings are listed first; without it the station shows "Staff #id".
+14. **Service usage event body.** It carries `module_usage_id`, `service_line_id`, `booking_number`, `branch_id`, `item_barcode`, `product_id`, `pack_id`, `service_quantity_base` (configured for the service), `quantity_base` (this item's share), `allocation_group_size`, `staff_employee_id`, `actor_user_id` and `used_at`. A reversal carries `reason`, `approver_user_id` and `reversed_at`, and goes to the event's `transaction_reference`.
+15. **GAP-25, splitting the amount.** We follow their recommendation. A service's configured amount is deducted once per service line. When k items of the same product are used on one line, each gets 1/k, and items still in use are rebalanced as more are scanned. Events already queued keep the share they were sent with. Until they confirm, `quantity_base` per event is our figure; their system decides what it deducts.
+16. **Checks made before posting.** The module refuses these locally, with the same rules as their API:
+    - a product not configured for the service
+    - an item scanned twice for one line
+    - an item at another branch
+    - a line no longer open
+
+    Approved substitutes aren't supported yet, because the workbook doesn't say how they are marked. Reversals need a branch admin and a reason. An item that is already finished can't be reversed.
+17. **Without a booking.** If a branch has no open lines (Head Office, or their system has none), the station still counts clients on items as before, and nothing is posted.
+18. **Updates only.** `updated_since` isn't used yet. Every sync reads everything, which is fine at the current data size.
 
 ## Not built yet
 
-- The service scan flow: open booking, then `/v1/service-usage-events`.
 - Undoing a goods receipt. Their API has no reversal endpoint for receipts, so a wrong receipt has to be corrected in their system.
 - Emergency purchases and supplier submissions.
 - Stock-take adjustments.

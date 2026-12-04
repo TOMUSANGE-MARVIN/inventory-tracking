@@ -11,6 +11,7 @@ use App\Models\MissingItem;
 use App\Models\OutboundTransaction;
 use App\Models\Product;
 use App\Models\ProductPack;
+use App\Models\ServiceUsage;
 use App\Models\StockItem;
 use App\Models\StockScan;
 use App\Models\Transfer;
@@ -45,6 +46,10 @@ class Postings
     public const GOODS_RECEIPT = 'goods_receipt';
 
     public const MISSING_CONFIRMATION = 'missing_confirmation';
+
+    public const SERVICE_USAGE = 'service_usage';
+
+    public const SERVICE_USAGE_REVERSAL = 'service_usage_reversal';
 
     /**
      * Goods received at Head Office against a purchase order. Their rules:
@@ -208,6 +213,45 @@ class Postings
             'approver_user_id' => $this->actor(),
             'decided_at' => $case->decided_at?->toIso8601String(),
         ], dependsOn: OutboundTransaction::query()->where('type', self::TRANSFER_RECEIPT)->where('natural_key', $case->transfer_id)->first());
+    }
+
+    /**
+     * An item used on a booked service line. Their system deducts the
+     * service's configured grams from branch stock, once per line (GAP-25),
+     * and refuses a second event for the same (line, item) with DUPLICATE_ITEM.
+     */
+    public function serviceUsed(ServiceUsage $usage): void
+    {
+        $usage->loadMissing('line', 'item', 'warehouse');
+
+        $this->queue(self::SERVICE_USAGE, (string) $usage->id, '/v1/service-usage-events', [
+            'module_usage_id' => $usage->id,
+            'service_line_id' => $this->numeric($usage->line->external_id),
+            'booking_number' => $usage->line->booking_number,
+            'branch_id' => Locations::forPosting($usage->warehouse),
+            'item_barcode' => $usage->item->code,
+            'product_id' => $this->productExternalId($usage->product_id),
+            'pack_id' => $this->packExternalId($usage->item->pack_id),
+            'service_quantity_base' => $this->decimal($usage->service_quantity_base),
+            'quantity_base' => $this->decimal($usage->quantity_base),
+            'allocation_group_size' => $usage->allocation_group_size,
+            'staff_employee_id' => $this->numeric($usage->line->staff_employee_id),
+            'actor_user_id' => $this->actor(),
+            'used_at' => $usage->created_at->toIso8601String(),
+        ]);
+    }
+
+    /** A usage undone (e.g. the service was cancelled): their system credits the grams back. */
+    public function serviceUsageReversed(ServiceUsage $usage): void
+    {
+        $event = OutboundTransaction::query()->where('type', self::SERVICE_USAGE)->where('natural_key', (string) $usage->id)->first();
+
+        $this->queue(self::SERVICE_USAGE_REVERSAL, (string) $usage->id, '/v1/service-usage-events/{event_reference}/reversal', [
+            'module_usage_id' => $usage->id,
+            'reason' => $usage->reversal_reason,
+            'approver_user_id' => $this->actor(),
+            'reversed_at' => $usage->reversed_at?->toIso8601String(),
+        ], dependsOn: $event);
     }
 
     // ---------------------------------------------------------------- Helpers

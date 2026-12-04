@@ -334,7 +334,8 @@ class StockTrackingService
             }
 
             // Finished: services have already deducted what they used; what is left is written off.
-            $leftover = $item->remainingQuantity();
+            // More used than the pack held (negative): the over-deduction is written back.
+            $leftover = round((float) $item->initial_quantity - (float) $item->used_quantity, 3);
             $this->removeStock($item->product_id, $item->warehouse_id, 1, $leftover);
             Product::query()->whereKey($item->product_id)->decrement('quantity');
 
@@ -410,6 +411,9 @@ class StockTrackingService
     {
         if ($scan->action !== ScanAction::SERVED_CLIENT || $scan->user_id !== auth()->id() || $scan->created_at->lt(now()->subMinutes(15))) {
             throw new RuntimeException(__('Only your own client scans from the last 15 minutes can be undone.'));
+        }
+        if (\App\Models\ServiceUsage::query()->where('stock_scan_id', $scan->id)->exists()) {
+            throw new RuntimeException(__('This scan was for a booking and has been sent to the existing system. A branch admin can reverse it under Recent scans.'));
         }
 
         $scan->delete();
@@ -614,7 +618,8 @@ class StockTrackingService
         }
     }
 
-    private function removeStock(string $productId, int $warehouseId, int $qty, float $base): void
+    /** @internal also used by ServiceUsages */
+    public function removeStock(string $productId, int $warehouseId, int $qty, float $base): void
     {
         $this->stockRow($productId, $warehouseId)->decrementEach(['qty' => $qty, 'quantity_base' => $base]);
     }

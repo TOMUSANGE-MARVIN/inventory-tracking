@@ -25,6 +25,9 @@ class FakeExistingSystemClient implements ExistingSystemClient
 
     private int $sequence = 0;
 
+    /** Set to make reads fail, as if their system were out of reach. */
+    public ?ExistingSystemException $listFailure = null;
+
     public function __construct(?string $fixture = null)
     {
         $fixture ??= database_path('fixtures/existing-system.json');
@@ -33,13 +36,27 @@ class FakeExistingSystemClient implements ExistingSystemClient
 
     public function list(string $resource, array $query = [], ?string $cursor = null): Page
     {
+        if ($this->listFailure) {
+            throw $this->listFailure;
+        }
+
         if (! array_key_exists($resource, $this->data) || str_starts_with($resource, '_')) {
             throw new ExistingSystemException("HTTP 404 NOT_FOUND: no such collection {$resource}.", 404);
         }
 
         $limit = max(1, min(200, (int) ($query['limit'] ?? 50)));
         $offset = (int) ($cursor ?? 0);
-        $records = $this->data[$resource];
+        // Filters their API takes, e.g. branch_id on service-transactions.
+        $filters = array_diff_key($query, ['limit' => true, 'cursor' => true]);
+        $records = array_values(array_filter($this->data[$resource], function (array $r) use ($filters) {
+            foreach ($filters as $field => $value) {
+                if (array_key_exists($field, $r) && (string) $r[$field] !== (string) $value) {
+                    return false;
+                }
+            }
+
+            return true;
+        }));
         $page = array_slice($records, $offset, $limit);
         $next = $offset + $limit < count($records) ? (string) ($offset + $limit) : null;
 

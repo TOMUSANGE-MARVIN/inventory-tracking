@@ -122,8 +122,9 @@ class OutboundSender
     /** Fill in references only known once the posting it depends on was accepted. */
     private function path(OutboundTransaction $transaction, ?OutboundTransaction $dependency): string
     {
-        return str_replace(
-            '{dispatch_reference}',
+        // {dispatch_reference}, {event_reference}: the reference their system gave the posting this one depends on.
+        return (string) preg_replace(
+            '/\{[a-z_]+_reference\}/',
             rawurlencode((string) ($dependency?->es_reference ?? $dependency?->natural_key ?? '')),
             $transaction->path,
         );

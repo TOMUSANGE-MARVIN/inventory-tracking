@@ -178,6 +178,8 @@ class ReferenceSync
             'name' => $r['display_name'],
             'status' => $this->active($r),
             'external_role' => isset($r['role_id']) ? (string) $r['role_id'] : null,
+            // Assumed: which employee the user is, as booked services name the staff by employee id.
+            'employee_id' => isset($r['employee_id']) ? (string) $r['employee_id'] : $user->employee_id,
         ])->save();
 
         $user->warehouses()->sync([$warehouseId]);
