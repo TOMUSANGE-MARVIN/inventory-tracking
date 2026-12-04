@@ -15,6 +15,7 @@ class StockItem extends Model
         'code',
         'product_id',
         'pack_id',
+        'goods_receipt_line_id',
         'initial_quantity',
         'used_quantity',
         'warehouse_id',

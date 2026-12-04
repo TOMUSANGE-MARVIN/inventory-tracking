@@ -86,10 +86,11 @@
     { "id": 32, "name": "Owino Market – Stall 14", "payable_gl_code": null, "is_emergency_supplier": true, "status": "ACTIVE", "tin": null }
   ],
   "purchase-orders": [
-    { "order_number": "PO-2026-0101", "supplier_id": 31, "order_date": "2026-11-28", "status": "ORDERED", "total_cost": "1062000.00",
+    { "order_number": "PO-2026-0101", "supplier_id": 31, "order_date": "2026-11-28", "status": "ORDERED", "total_cost": "1212000.00",
       "lines": [
         { "line_id": 501, "product_id": 1, "pack_id": 11, "ordered_packs": "24", "ordered_base_quantity": "24000.000", "unit_cost_per_pack": "28000.00", "received_packs": "0" },
-        { "line_id": 502, "product_id": 3, "pack_id": 32, "ordered_packs": "1", "ordered_base_quantity": "10800.000", "unit_cost_per_pack": "390000.00", "received_packs": "0" }
+        { "line_id": 502, "product_id": 3, "pack_id": 32, "ordered_packs": "1", "ordered_base_quantity": "10800.000", "unit_cost_per_pack": "390000.00", "received_packs": "0" },
+        { "line_id": 503, "product_id": 5, "pack_id": 51, "ordered_packs": "10", "ordered_base_quantity": "1000.000", "unit_cost_per_pack": "15000.00", "received_packs": "0" }
       ] }
   ],
   "requisitions": [

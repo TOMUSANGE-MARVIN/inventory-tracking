@@ -99,7 +99,7 @@ it('stores suppliers, purchase orders, requisitions, transfers and stock levels'
     expect(Supplier::query()->where('external_id', '32')->value('is_emergency_supplier'))->toBeTrue()
         ->and($order->supplier_name)->toBe('Beauty Supplies Ltd')
         ->and($order->warehouse_id)->toBe($hq)
-        ->and($order->lines)->toHaveCount(2)
+        ->and($order->lines)->toHaveCount(3)
         ->and((float) $order->lines->firstWhere('external_id', '501')->quantity)->toBe(24000.0)
         ->and($requisition->from_warehouse_id)->toBeNull()
         ->and($requisition->toWarehouse->external_id)->toBe('1')
@@ -124,7 +124,7 @@ it('updates what changed on the next run without duplicating anything', function
         ->and($shampoo->name)->toBe('Keratin Shampoo 1L (new label)')
         ->and($shampoo->barcodes->pluck('barcode')->all())->toBe(['6001067009999'])
         ->and(Warehouse::query()->whereNotNull('external_id')->count())->toBe(4)
-        ->and(PurchaseOrder::query()->sole()->lines)->toHaveCount(2);
+        ->and(PurchaseOrder::query()->sole()->lines)->toHaveCount(3);
 });
 
 it('skips a record that refers to something unknown and still saves the rest', function () {

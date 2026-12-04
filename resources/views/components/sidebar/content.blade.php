@@ -8,6 +8,9 @@
 
     @can('transfer_access')
         <x-sidebar.section :title="__('Stock tracking')" />
+        @if (\App\Support\Branches::allows(app(\App\Services\StockTrackingService::class)->headOffice()?->id))
+            <x-sidebar.link title="{{ __('Receive purchase order') }}" href="{{ route('tracking.purchase-orders') }}" :isActive="request()->routeIs('tracking.purchase-orders')" :icon="$i('clipboard-check')" />
+        @endif
         <x-sidebar.link title="{{ __('Receive new stock') }}" href="{{ route('tracking.arrivals') }}" :isActive="request()->routeIs('tracking.arrivals')" :icon="$i('box-open')" />
         <x-sidebar.link title="{{ __('Transfers') }}" href="{{ route('tracking.transfers') }}" :isActive="request()->routeIs('tracking.transfers', 'tracking.dispatch', 'tracking.receive')" :icon="$i('truck')" />
         <x-sidebar.link title="{{ __('Scan station') }}" href="{{ route('tracking.station') }}" :isActive="request()->routeIs('tracking.station')" :icon="$i('qrcode')" />

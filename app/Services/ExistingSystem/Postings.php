@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Services\ExistingSystem;
 
 use App\Enums\ScanAction;
+use App\Models\GoodsReceipt;
+use App\Models\GoodsReceiptLine;
 use App\Models\OutboundTransaction;
 use App\Models\Product;
 use App\Models\ProductPack;
@@ -13,6 +15,7 @@ use App\Models\StockScan;
 use App\Models\Transfer;
 use App\Models\TransferDetails;
 use App\Models\TransferRequest;
+use App\Models\User;
 use App\Models\Warehouse;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -37,6 +40,46 @@ class Postings
     public const ITEM_DISPOSAL = 'item_disposal';
 
     public const REFILL = 'refill';
+
+    public const GOODS_RECEIPT = 'goods_receipt';
+
+    /**
+     * Goods received at Head Office against a purchase order. Their rules:
+     * delivered ≤ ordered unless over_delivery_approved; rejected packs are
+     * not posted as stock; barcodes_generated + single_use_quantity = accepted
+     * base units ÷ net; one receipt per module_receipt_id.
+     */
+    public function goodsReceived(GoodsReceipt $receipt): void
+    {
+        $receipt->loadMissing('order', 'lines.pack', 'lines.items');
+
+        $this->queue(self::GOODS_RECEIPT, (string) $receipt->id, '/v1/goods-receipts', [
+            'module_receipt_id' => $receipt->id,
+            'module_reference' => $receipt->reference,
+            'order_number' => $receipt->order?->external_id,
+            'supplier_id' => $this->numeric($receipt->order?->supplier_external_id),
+            'location' => Locations::forPosting($receipt->warehouse),
+            'received_at' => $receipt->received_at->toIso8601String(),
+            'delivery_note' => $receipt->delivery_note,
+            'actor_user_id' => $this->actor(),
+            'lines' => $receipt->lines->map(fn (GoodsReceiptLine $l) => [
+                'line_id' => $this->numeric($l->po_line_external_id),
+                'product_id' => $this->productExternalId($l->product_id),
+                'pack_id' => $this->numeric($l->pack?->external_id),
+                'delivered_packs' => $this->decimal($l->delivered_packs),
+                'accepted_packs' => $this->decimal($l->accepted_packs),
+                'rejected_packs' => $this->decimal($l->rejected_packs),
+                'rejection_reason' => $l->rejection_reason,
+                'accepted_base_quantity' => $this->decimal($l->accepted_base_quantity),
+                'unit_cost_per_pack' => $l->unit_cost_per_pack === null ? null : number_format((float) $l->unit_cost_per_pack, 2, '.', ''),
+                'over_delivery_approved' => $l->over_delivery_approved,
+                'over_delivery_approved_by' => $l->over_delivery_approved ? $this->numeric(User::query()->whereKey($l->over_delivery_approved_by)->value('external_id')) : null,
+                'barcodes_generated' => $l->barcodes_generated,
+                'single_use_quantity' => $this->decimal($l->single_use_quantity),
+                'item_barcodes' => $l->items->pluck('code')->sort()->values()->all(),
+            ])->all(),
+        ]);
+    }
 
     /**
      * @param Collection<int, StockItem> $items
@@ -231,6 +274,11 @@ class Postings
             ->where('action', ScanAction::SERVED_CLIENT)
             ->when($lastRefill, fn ($q) => $q->where('id', '>', $lastRefill))
             ->sum('quantity');
+    }
+
+    private function numeric(int|string|null $id): int|string|null
+    {
+        return $id !== null && ctype_digit((string) $id) ? (int) $id : $id;
     }
 
     private function actor(): int|string|null

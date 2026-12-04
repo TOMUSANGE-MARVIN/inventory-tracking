@@ -18,6 +18,23 @@ class PurchaseOrder extends Model
         return ['ordered_at' => 'date'];
     }
 
+    public const ORDERED = 'ORDERED';
+
+    public const PARTIALLY_RECEIVED = 'PARTIALLY_RECEIVED';
+
+    public const RECEIVED = 'RECEIVED';
+
+    /** Orders Head Office can still receive against. */
+    public function scopeOpen($query)
+    {
+        return $query->where(fn ($q) => $q->whereNull('status')->orWhereIn('status', [self::ORDERED, self::PARTIALLY_RECEIVED]));
+    }
+
+    public function receipts(): HasMany
+    {
+        return $this->hasMany(GoodsReceipt::class);
+    }
+
     public function lines(): HasMany
     {
         return $this->hasMany(PurchaseOrderLine::class);

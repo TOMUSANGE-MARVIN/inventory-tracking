@@ -16,6 +16,7 @@ module scans ──► Postings ──► outbound_transactions ──(POST, eve
 
   | Action | Endpoint |
   |---|---|
+  | Goods received against a purchase order | `/v1/goods-receipts` |
   | Dispatch | `/v1/transfer-dispatches` |
   | Receipt | `/v1/transfer-receipts` |
   | Cancelled dispatch | `/v1/transfer-dispatches/{ref}/cancellation` |
@@ -55,12 +56,14 @@ module scans ──► Postings ──► outbound_transactions ──(POST, eve
 7. **Role mapping.** `existing_system.roles` is empty until we have their role list.
 8. **Staff sign-in.** Their API shares no usernames, emails or passwords. Synced users get a placeholder email and can't sign in until this is settled.
 9. **Base quantities in postings.** Lines carry `pack_id`, `quantity_packs` and `quantity_base`. For labelled items, `quantity_base` is what is left in them. QUANTITY-tracked lines have no barcodes. Item disposals send `initial_quantity_base`, `configured_deductions_base` and `residual_quantity_base`, following their rule residual = initial − configured deductions. The workbook names the rule but not these field names.
-10. **Updates only.** `updated_since` isn't used yet. Every sync reads everything, which is fine at the current data size.
+10. **Goods receipt request body.** Each line carries `line_id` (the purchase order line), `pack_id`, `delivered_packs`, `accepted_packs`, `rejected_packs`, `rejection_reason`, `accepted_base_quantity`, `unit_cost_per_pack`, `over_delivery_approved` and its approver, `barcodes_generated`, `single_use_quantity` and the item barcodes. The workbook gives the rules but not these names. We assume their system replies to an over-delivery that wasn't approved with a 4xx error.
+11. **Receiving without a purchase order.** *Receive new stock* (opening stock, direct deliveries) adds stock in the module only and posts nothing. Their workbook mentions an "approved direct receipt" but doesn't say how it is posted.
+12. **Updates only.** `updated_since` isn't used yet. Every sync reads everything, which is fine at the current data size.
 
 ## Not built yet
 
 - The service scan flow: open booking, then `/v1/service-usage-events`.
-- Goods receipts.
+- Undoing a goods receipt. Their API has no reversal endpoint for receipts, so a wrong receipt has to be corrected in their system.
 - Missing-item outcomes.
 - Emergency purchases and supplier submissions.
 - Stock-take adjustments.

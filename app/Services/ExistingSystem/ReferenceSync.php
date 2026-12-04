@@ -7,7 +7,9 @@ namespace App\Services\ExistingSystem;
 use App\Models\Category;
 use App\Models\ExternalRole;
 use App\Models\ExternalStockLevel;
+use App\Models\GoodsReceipt;
 use App\Models\IntegrationSyncState;
+use App\Models\OutboundTransaction;
 use App\Models\Product;
 use App\Models\ProductBarcode;
 use App\Models\ProductPack;
@@ -70,6 +72,11 @@ class ReferenceSync
         $saved = 0;
         $skipped = [];
 
+        // Receipts their system had accepted before we read its orders: their received figures include these.
+        $acceptedReceipts = $resource === 'purchase-orders'
+            ? OutboundTransaction::query()->where('type', Postings::GOODS_RECEIPT)->where('status', OutboundTransaction::ACCEPTED)->pluck('natural_key')->all()
+            : [];
+
         try {
             $this->products = Product::withTrashed()->whereNotNull('external_id')->pluck('id', 'external_id')
                 ->mapWithKeys(fn ($id, $ext) => [(string) $ext => $id])->all();
@@ -94,6 +101,10 @@ class ReferenceSync
             $state->fill(['status' => 'failed', 'records' => $saved, 'error' => Str::limit($e->getMessage(), 2000)])->save();
 
             return $state;
+        }
+
+        if ($acceptedReceipts !== []) {
+            GoodsReceipt::query()->whereIn('id', $acceptedReceipts)->whereNull('reflected_at')->update(['reflected_at' => now()]);
         }
 
         $state->fill([
@@ -279,8 +290,11 @@ class ReferenceSync
             'total_cost' => $r['total_cost'] ?? null,
         ]);
 
-        $order->lines()->delete();
-        $order->lines()->createMany($lines);
+        // Update lines in place: goods receipts point at them.
+        foreach ($lines as $line) {
+            $order->lines()->updateOrCreate(['external_id' => $line['external_id']], $line);
+        }
+        $order->lines()->whereNotIn('external_id', array_column($lines, 'external_id'))->delete();
     }
 
     private function transferRequest(string $kind, array $r): void

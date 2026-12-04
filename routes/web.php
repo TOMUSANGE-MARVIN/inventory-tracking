@@ -142,6 +142,7 @@ Route::group(['prefix' => 'admin', 'middleware' => ['auth', 'auth.session', 'wor
     Route::prefix('tracking')->name('tracking.')->group(function () {
         Route::livewire('/', TrackingOverview::class)->name('overview');
         Route::livewire('/arrivals', TrackingArrivals::class)->name('arrivals');
+        Route::livewire('/purchase-orders', App\Livewire\Tracking\PurchaseOrders::class)->name('purchase-orders');
         Route::livewire('/transfers', TrackingTransfers::class)->name('transfers');
         Route::livewire('/dispatch', TrackingDispatch::class)->name('dispatch');
         Route::livewire('/transfers/{transfer}/receive', TrackingReceive::class)->name('receive');

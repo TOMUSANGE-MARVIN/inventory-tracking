@@ -57,7 +57,7 @@ class StockTrackingService
      *
      * @return Collection<int, StockItem> the labelled items (none for a counted product)
      */
-    public function receiveArrival(Product $product, int $warehouseId, int $qty, ?string $batch = null, ?string $note = null, ?ProductPack $pack = null): Collection
+    public function receiveArrival(Product $product, int $warehouseId, int $qty, ?string $batch = null, ?string $note = null, ?ProductPack $pack = null, ?int $receiptLineId = null): Collection
     {
         $max = $product->isCounted() ? 100000 : 500;
         if ($qty < 1 || $qty > $max) {
@@ -71,7 +71,7 @@ class StockTrackingService
         $pack ??= $product->defaultPack();
         $net = $product->netQuantity($pack);
 
-        return DB::transaction(function () use ($product, $warehouseId, $qty, $batch, $note, $pack, $net): Collection {
+        return DB::transaction(function () use ($product, $warehouseId, $qty, $batch, $note, $pack, $net, $receiptLineId): Collection {
             $items = collect();
 
             if ($product->isCounted()) {
@@ -81,6 +81,7 @@ class StockTrackingService
                     $item = StockItem::query()->create([
                         'product_id' => $product->id,
                         'pack_id' => $pack?->id,
+                        'goods_receipt_line_id' => $receiptLineId,
                         'initial_quantity' => $net,
                         'warehouse_id' => $warehouseId,
                         'status' => ItemStatus::IN_STOCK,
