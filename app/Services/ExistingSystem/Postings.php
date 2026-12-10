@@ -126,7 +126,7 @@ class Postings
             ],
             // Empty refillable containers travelling for refill: not stock, listed for traceability.
             'empty_containers' => $this->lines($items->filter($isEmpty)),
-        ]);
+        ], holdUnless: $transfer->fromWarehouse?->is_head_office ? 'head_office_dispatches' : null);
     }
 
     /**
@@ -265,7 +265,7 @@ class Postings
             'staff_employee_id' => $this->numeric($usage->line->staff_employee_id),
             'actor_user_id' => $this->actor(),
             'used_at' => $usage->created_at->toIso8601String(),
-        ]);
+        ], holdUnless: 'service_usage');
     }
 
     /** A usage undone (e.g. the service was cancelled): their system credits the grams back. */
@@ -335,7 +335,7 @@ class Postings
             'approved_at' => $purchase->approved_at?->toIso8601String(),
             'purchased_at' => $purchase->purchased_at?->toIso8601String(),
             'item_barcodes' => $items->pluck('code')->sort()->values()->all(),
-        ], dependsOn: $purchase->supplier?->external_id ? null : $purchase->submission?->posting());
+        ], dependsOn: $purchase->supplier?->external_id ? null : $purchase->submission?->posting(), holdUnless: 'emergency_purchases');
     }
 
     /**
@@ -372,9 +372,22 @@ class Postings
 
     // ---------------------------------------------------------------- Helpers
 
-    /** Queue a posting once: the same (type, natural key) is never queued twice. */
-    private function queue(string $type, string $naturalKey, string $path, array $payload, ?OutboundTransaction $dependsOn = null): OutboundTransaction
+    /**
+     * Queue a posting once: the same (type, natural key) is never queued twice.
+     *
+     * Kept but not sent while config existing_system.post.{$holdUnless} is off
+     * (their system still moves that stock itself), and so is anything that
+     * follows a posting that was not sent: a receipt after its dispatch, a
+     * reversal after its usage event.
+     */
+    private function queue(string $type, string $naturalKey, string $path, array $payload, ?OutboundTransaction $dependsOn = null, ?string $holdUnless = null): OutboundTransaction
     {
+        $held = match (true) {
+            $holdUnless !== null && ! config("existing_system.post.{$holdUnless}", true) => __('Not sent: their system still moves this stock itself (setting :key is off).', ['key' => $holdUnless]),
+            $dependsOn?->status === OutboundTransaction::NOT_SENT => __('Not sent, like #:id it follows.', ['id' => $dependsOn->id]),
+            default => null,
+        };
+
         return OutboundTransaction::query()->firstOrCreate(
             ['type' => $type, 'natural_key' => $naturalKey],
             [
@@ -382,8 +395,8 @@ class Postings
                 'path' => $path,
                 'payload' => $payload,
                 'depends_on_id' => $dependsOn?->id,
-                'next_attempt_at' => now(),
-            ],
+                'next_attempt_at' => $held === null ? now() : null,
+            ] + ($held === null ? [] : ['status' => OutboundTransaction::NOT_SENT, 'last_error' => $held]),
         );
     }
 

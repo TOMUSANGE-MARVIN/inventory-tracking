@@ -37,6 +37,7 @@
             [__('Accepted'), $counts['accepted'] ?? 0, 'check-circle'],
             [__('Refused'), $counts['rejected'] ?? 0, 'ban'],
             [__('Failed to send'), $counts['failed'] ?? 0, 'exclamation-triangle'],
+            ...(($counts['not_sent'] ?? 0) > 0 ? [[__('Not sent: their system moves it'), $counts['not_sent'], 'pause-circle']] : []),
         ] as [$label, $value, $icon])
             <div class="panel p-4 flex items-start justify-between gap-2">
                 <div>
@@ -81,6 +82,7 @@
                 <option value="accepted">{{ __('Accepted') }}</option>
                 <option value="rejected">{{ __('Refused') }}</option>
                 <option value="failed">{{ __('Failed to send') }}</option>
+                <option value="not_sent">{{ __('Not sent') }}</option>
             </select>
         </div>
         <div class="overflow-x-auto -mx-4">
@@ -102,7 +104,7 @@
                                 <div class="font-medium">{{ \Illuminate\Support\Str::headline($tx->type) }}</div>
                                 <div class="text-xs text-gray-500 font-mono">{{ $tx->path }} · {{ \Illuminate\Support\Str::limit($tx->natural_key, 24) }} · {{ $tx->created_at->format('d M H:i') }}</div>
                             </td>
-                            <td class="{{ $td }}"><span class="px-2 py-0.5 rounded-full text-xs font-medium {{ $badge($tx->status) }}">{{ $tx->status }}</span></td>
+                            <td class="{{ $td }}"><span class="px-2 py-0.5 rounded-full text-xs font-medium {{ $badge($tx->status) }}">{{ \App\Models\OutboundTransaction::label($tx->status) }}</span></td>
                             <td class="{{ $td }}">{{ $tx->attempts }}</td>
                             <td class="{{ $td }} font-mono text-xs">{{ $tx->es_reference ?? '—' }}</td>
                             <td class="{{ $td }} text-xs text-red-700 dark:text-red-400">{{ $tx->last_error }}</td>

@@ -22,7 +22,34 @@
                             @endforeach
                         </select>
                     </label>
+                    @if ($requests->isNotEmpty() || $requestId)
+                        <label class="block text-sm sm:col-span-2">
+                            <span class="text-gray-700 dark:text-gray-300">{{ __('For their requisition or transfer order') }}</span>
+                            <select wire:model.live="requestId" class="mt-1 w-full form-field">
+                                <option value="">{{ __('None – not asked for in the existing system') }}</option>
+                                @foreach ($requests as $r)
+                                    <option value="{{ $r->id }}">{{ $r->reference }} · {{ $r->kindLabel() }} · {{ $r->toWarehouse?->name ?? '—' }}@if ($r->requested_at) · {{ $r->requested_at->format('j M') }}@endif</option>
+                                @endforeach
+                            </select>
+                        </label>
+                    @endif
                 </div>
+
+                @if ($request)
+                    <div wire:key="req-{{ $request->id }}" class="panel p-4">
+                        <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ __(':ref asks for', ['ref' => $request->reference]) }}</h3>
+                        <ul class="mt-2 divide-y divide-gray-100 dark:divide-gray-800 text-sm">
+                            @foreach ($requestLines as $l)
+                                <li class="py-1.5 flex justify-between gap-2">
+                                    <span>{{ $l['product'] }}</span>
+                                    <span @class(['whitespace-nowrap', 'text-green-700 font-medium' => $l['asked'] !== null && $l['scanned'] >= $l['asked'], 'text-gray-600 dark:text-gray-300' => $l['asked'] === null || $l['scanned'] < $l['asked']])>
+                                        {{ $l['scanned'] }} / {{ $l['asked'] !== null ? rtrim(rtrim(number_format($l['asked'], 2, '.', ''), '0'), '.') : '—' }} {{ __('packs') }}
+                                    </span>
+                                </li>
+                            @endforeach
+                        </ul>
+                    </div>
+                @endif
 
                 <x-tracking.scanner id="dispatch-reader" />
                 <x-tracking.flash :flash="$flash" />

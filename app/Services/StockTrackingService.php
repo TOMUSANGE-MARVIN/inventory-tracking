@@ -19,6 +19,7 @@ use App\Models\StockItem;
 use App\Models\StockScan;
 use App\Models\Transfer;
 use App\Models\TransferDetails;
+use App\Models\TransferRequest;
 use App\Models\Warehouse;
 use App\Services\ExistingSystem\Postings;
 use Illuminate\Database\Eloquent\Builder;
@@ -128,10 +129,11 @@ class StockTrackingService
     }
 
     /**
-     * @param array<int>         $itemIds the labelled units scanned for dispatch
-     * @param array<string, int> $counted packs of QUANTITY-tracked products, per product id
+     * @param array<int>         $itemIds           the labelled units scanned for dispatch
+     * @param array<string, int> $counted           packs of QUANTITY-tracked products, per product id
+     * @param int|null           $transferRequestId their requisition or transfer order this dispatch fulfils
      */
-    public function dispatch(int $fromWarehouseId, int $toWarehouseId, array $itemIds, ?string $note = null, array $counted = []): Transfer
+    public function dispatch(int $fromWarehouseId, int $toWarehouseId, array $itemIds, ?string $note = null, array $counted = [], ?int $transferRequestId = null): Transfer
     {
         if ($fromWarehouseId === $toWarehouseId) {
             throw new RuntimeException(__('Source and destination must be different.'));
@@ -143,7 +145,18 @@ class StockTrackingService
             throw new RuntimeException(__('Scan at least one item before dispatching.'));
         }
 
-        return DB::transaction(function () use ($fromWarehouseId, $toWarehouseId, $itemIds, $note, $counted): Transfer {
+        return DB::transaction(function () use ($fromWarehouseId, $toWarehouseId, $itemIds, $note, $counted, $transferRequestId): Transfer {
+            $request = null;
+            if ($transferRequestId !== null) {
+                $request = TransferRequest::query()->dispatchableFrom($fromWarehouseId)->lockForUpdate()->find($transferRequestId);
+                if (! $request) {
+                    throw new RuntimeException(__('That requisition or transfer order can no longer be dispatched. It may already be on another dispatch.'));
+                }
+                if ($request->to_warehouse_id !== null && $request->to_warehouse_id !== $toWarehouseId) {
+                    throw new RuntimeException(__(':ref is for :name, not this destination.', ['ref' => $request->reference, 'name' => $request->toWarehouse?->name]));
+                }
+            }
+
             $items = StockItem::query()->with('product')->whereIn('id', array_unique($itemIds))->lockForUpdate()->get();
             $items->each(fn (StockItem $item) => $this->assertDispatchable($item, $fromWarehouseId));
 
@@ -176,6 +189,7 @@ class StockTrackingService
                 'note' => $note,
                 'dispatched_by' => auth()->id(),
                 'dispatched_at' => now(),
+                'transfer_request_id' => $request?->id,
             ]);
 
             foreach ($items->groupBy('product_id') as $productId => $group) {

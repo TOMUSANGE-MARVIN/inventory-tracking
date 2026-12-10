@@ -760,7 +760,7 @@ class TrackingReports
                 $t->started_at->format('Y-m-d H:i'), $t->reference, $t->warehouse?->name, $t->statusLabel(), $t->counter?->name,
                 $t->submitted_at?->format('Y-m-d H:i'), $t->approver?->name, $t->approved_at?->format('Y-m-d H:i'),
                 $t->lines_count, $t->differences_count, $t->decision_note,
-                $t->status === \App\Models\StockTake::APPROVED ? ($t->needsRecount() ? 'Count again' : ucfirst($t->posting()?->status ?? 'pending')) : null,
+                $t->status === \App\Models\StockTake::APPROVED ? ($t->needsRecount() ? 'Count again' : \App\Models\OutboundTransaction::label($t->posting()?->status)) : null,
             ]),
             [
                 'Stock takes' => (string) $rows->count(),

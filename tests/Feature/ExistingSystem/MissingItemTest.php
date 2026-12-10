@@ -142,7 +142,7 @@ it('lets Head Office decide on screen; branch admins only see their cases', func
         ->call('confirm')
         ->assertSet('flash.type', 'success')
         ->set('show', 'decided')
-        ->assertSee(['Written off', 'Broken in transit', 'Found', 'Pending']);
+        ->assertSee(['Written off', 'Broken in transit', 'Found', 'Waiting to send']);
 
     $other = Warehouse::query()->where('external_id', '2')->value('id');
     $branchAdmin = User::factory()->create()->assignRole('branch-admin');

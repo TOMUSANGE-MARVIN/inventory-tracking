@@ -7,7 +7,7 @@ Their API is specified in [client-system/Endpoint_to_Source_Traceability.xlsx](c
 ## How it works
 
 ```
-existing system API ──(GET, every 5 min)──► ReferenceSync ──► module tables (external_id = their id)
+existing system API ──(GET: documents every 5 min, the rest hourly, all nightly)──► ReferenceSync ──► module tables (external_id = their id)
 module scans ──► Postings ──► outbound_transactions ──(POST, every minute)──► OutboundSender ──► existing system API
 ```
 
@@ -32,12 +32,15 @@ module scans ──► Postings ──► outbound_transactions ──(POST, eve
   | Approved stock take | `/v1/stock-adjustments` |
 
   `OutboundSender` sends postings oldest first, each with its own `Idempotency-Key`.
+- **Postings held back.** Their Statuses workbook shows three places where their system still moves stock itself: approving a requisition issues Head Office stock, completing a service deducts its grams, and approving an inventory expense request adds branch stock. Each has a switch in `existing_system.post` (`EXISTING_SYSTEM_POST_HEAD_OFFICE_DISPATCHES`, `…_SERVICE_USAGE`, `…_EMERGENCY_PURCHASES`), on by default. Turned off, the module still records and tracks everything, but stores the posting as *not sent* instead of sending it. Whatever follows a held posting is held too: a dispatch's receipt, cancellation and missing-item decisions, or a usage event's reversal. Turning a switch back on doesn't send what was held, because their system already moved that stock.
+- **Requisitions on dispatch.** The dispatch screen offers their requisitions and transfer orders from the last `recent_days` that are in a dispatchable status (`existing_system.dispatchable`: `APPROVED_FOR_DISPATCH`, `PARTIALLY_ISSUED`, `ISSUED`; transfers `DISPATCH_PENDING`, `DISPATCHED`) and aren't already on a dispatch that wasn't cancelled. Choosing one fills in the destination and shows what it asks for against what's scanned. The dispatch posting then carries its number and line ids.
 - **Ordering.** A posting that depends on another, such as a receipt on its dispatch, waits until that one is accepted.
 - **Outcomes.**
   - **Accepted:** their system applied the posting.
   - **Rejected:** a 4xx answer, meaning their rules refused it. It needs a person: fix the cause, then press Retry, which sends it with a new key.
   - **Failed:** no answer after `max_attempts` tries. The tries back off: 1, 2, 4 … minutes, up to 1 hour.
 - **Tracing calls.** Every call is logged in `integration_logs` with a correlation id, which their developer can use to trace it.
+- **Partly delivered orders.** Their purchase orders are only `ORDERED` or `RECEIVED`, and become `RECEIVED` after the first delivery. An order Head Office has started receiving in the module stays *partly received* here while packs are outstanding, so the rest can still be received.
 - **Head Office** has no branch id in their system. Locally it is the warehouse with `external_id = 'HO'`.
 
 ## Running it
@@ -45,8 +48,8 @@ module scans ──► Postings ──► outbound_transactions ──(POST, eve
 | | |
 |---|---|
 | Driver | `EXISTING_SYSTEM_DRIVER=fake` serves [database/fixtures/existing-system.json](../database/fixtures/existing-system.json): sample data shaped like their API. `http` calls the real API. |
-| Automatic runs | `EXISTING_SYSTEM_ENABLED=true` schedules the sync every 5 minutes and sending every minute. The server needs `php artisan schedule:work`, or cron running `schedule:run`. |
-| By hand | `php artisan existing-system:sync [products services …]`, `php artisan existing-system:send` |
+| Automatic runs | `EXISTING_SYSTEM_ENABLED=true` schedules three reads: purchase orders, requisitions, transfers and stock levels every 5 minutes, with documents only from the last `EXISTING_SYSTEM_RECENT_DAYS` (60); everything else hourly; and everything in full nightly at `EXISTING_SYSTEM_FULL_SYNC_AT` (02:30). Postings are sent every minute. Only one read runs at a time. The server needs `php artisan schedule:work`, or cron running `schedule:run`. |
+| By hand | `php artisan existing-system:sync [products services …]` (or `--frequent`, `--reference`, `--recent`), `php artisan existing-system:send` |
 | Screen | Settings → Existing system link (`/admin/integration`, super admin only) |
 | Settings | [config/existing_system.php](../config/existing_system.php) |
 

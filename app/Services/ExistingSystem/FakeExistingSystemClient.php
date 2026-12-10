@@ -50,6 +50,15 @@ class FakeExistingSystemClient implements ExistingSystemClient
         $filters = array_diff_key($query, ['limit' => true, 'cursor' => true]);
         $records = array_values(array_filter($this->data[$resource], function (array $r) use ($filters) {
             foreach ($filters as $field => $value) {
+                // Date filters: date_from on "date", order_date_from on "order_date".
+                if (str_ends_with($field, '_from')) {
+                    $dated = substr($field, 0, -5);
+                    if (isset($r[$dated]) && (string) $r[$dated] < (string) $value) {
+                        return false;
+                    }
+
+                    continue;
+                }
                 if (array_key_exists($field, $r) && (string) $r[$field] !== (string) $value) {
                     return false;
                 }

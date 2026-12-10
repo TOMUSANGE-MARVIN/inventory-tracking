@@ -30,7 +30,10 @@ use Illuminate\Support\Facades\Schedule;
 
 // The existing system: copy its reference data, and send it the module's postings.
 if (config('existing_system.enabled')) {
-    Schedule::command('existing-system:sync')->everyFiveMinutes()->withoutOverlapping();
+    // Documents and stock levels every 5 minutes (recent ones only), the rest hourly, everything nightly.
+    Schedule::command('existing-system:sync --frequent --recent')->everyFiveMinutes()->withoutOverlapping();
+    Schedule::command('existing-system:sync --reference')->hourlyAt(2)->withoutOverlapping();
+    Schedule::command('existing-system:sync')->dailyAt(config('existing_system.sync.full_at', '02:30'))->withoutOverlapping();
     Schedule::command('existing-system:send')->everyMinute()->withoutOverlapping();
 }
 

@@ -58,7 +58,7 @@
                                 <button type="button" wire:click="open({{ $r->id }})" @class(['w-full text-left py-1.5 flex flex-wrap items-center justify-between gap-x-2', 'font-semibold' => $take?->id === $r->id])>
                                     <span><span class="font-mono text-xs">{{ $r->reference }}</span> · {{ $r->warehouse?->name }}</span>
                                     <span class="text-xs text-gray-500">
-                                        {{ $r->statusLabel() }}@if ($p) · {{ ucfirst($p->status) }}@endif
+                                        {{ $r->statusLabel() }}@if ($p) · {{ \App\Models\OutboundTransaction::label($p->status) }}@endif
                                         @if ($r->needsRecount())<span class="text-red-700">· {{ __('count again') }}</span>@endif
                                     </span>
                                 </button>

@@ -131,7 +131,7 @@ it('receives on screen: scan to count, save, print labels', function () {
         ->set('deliveryNote', 'DN-9')
         ->call('save')
         ->assertSet('flash.type', 'success')
-        ->assertSee(['Labels for this receipt', 'Recent receipts', 'Pending']);
+        ->assertSee(['Labels for this receipt', 'Recent receipts', 'Waiting to send']);
 
     expect(GoodsReceipt::query()->sole())->delivery_note->toBe('DN-9');
 });

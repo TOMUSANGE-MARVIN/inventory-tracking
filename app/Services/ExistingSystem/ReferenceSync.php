@@ -49,29 +49,42 @@ class ReferenceSync
     public function __construct(private readonly ExistingSystemClient $client) {}
 
     /**
-     * @param array<string>|null $only resources to sync (default: all)
+     * @param array<string>|null $only   resources to sync (default: all)
+     * @param bool               $recent only documents from the last recent_days (config existing_system.sync)
      *
      * @return array<string, IntegrationSyncState>
      */
-    public function run(?array $only = null): array
+    public function run(?array $only = null, bool $recent = false): array
     {
         $results = [];
         foreach (self::RESOURCES as $resource) {
             if ($only === null || in_array($resource, $only, true)) {
-                $results[$resource] = $this->sync($resource);
+                $results[$resource] = $this->sync($resource, $recent);
             }
         }
 
         return $results;
     }
 
-    public function sync(string $resource): IntegrationSyncState
+    /**
+     * Copy one kind of record. With $recent, documents are read only from the
+     * last recent_days (their date filter): older ones keep their last copy
+     * until the nightly full read, since nothing is removed for not being listed.
+     */
+    public function sync(string $resource, bool $recent = false): IntegrationSyncState
     {
         $state = IntegrationSyncState::query()->firstOrNew(['resource' => $resource]);
         $state->fill(['status' => 'running', 'last_started_at' => now(), 'error' => null])->save();
 
         $saved = 0;
         $skipped = [];
+        $orders = [];
+
+        $query = ['limit' => (int) config('existing_system.page_size', 200)];
+        $dateFilter = config("existing_system.sync.date_filters.{$resource}");
+        if ($recent && $dateFilter) {
+            $query[$dateFilter] = today()->subDays((int) config('existing_system.sync.recent_days', 60))->toDateString();
+        }
 
         // Receipts their system had accepted before we read its orders: their received figures include these.
         $acceptedReceipts = $resource === 'purchase-orders'
@@ -84,12 +97,15 @@ class ReferenceSync
 
             $cursor = null;
             do {
-                $page = $this->client->list($resource, ['limit' => (int) config('existing_system.page_size', 200)], $cursor);
+                $page = $this->client->list($resource, $query, $cursor);
 
                 foreach ($page->data as $record) {
                     try {
                         DB::transaction(fn () => $this->save($resource, $record));
                         $saved++;
+                        if ($resource === 'purchase-orders') {
+                            $orders[] = (string) $record['order_number'];
+                        }
                     } catch (UnknownReference $e) {
                         $skipped[] = $this->label($resource, $record) . ': ' . $e->getMessage();
                     }
@@ -104,8 +120,14 @@ class ReferenceSync
             return $state;
         }
 
-        if ($acceptedReceipts !== []) {
-            GoodsReceipt::query()->whereIn('id', $acceptedReceipts)->whereNull('reflected_at')->update(['reflected_at' => now()]);
+        // Only for orders read just now: an order outside a recent read still shows its old received figures.
+        if ($acceptedReceipts !== [] && $orders !== []) {
+            GoodsReceipt::query()->whereIn('id', $acceptedReceipts)->whereNull('reflected_at')
+                ->whereHas('order', fn ($q) => $q->whereIn('external_id', $orders))
+                ->update(['reflected_at' => now()]);
+        }
+        if ($orders !== []) {
+            PurchaseOrder::query()->whereIn('external_id', $orders)->has('receipts')->get()->each(fn (PurchaseOrder $o) => $this->settleOrderStatus($o));
         }
 
         $state->fill([
@@ -298,6 +320,25 @@ class ReferenceSync
             $order->lines()->updateOrCreate(['external_id' => $line['external_id']], $line);
         }
         $order->lines()->whereNotIn('external_id', array_column($lines, 'external_id'))->delete();
+    }
+
+    /**
+     * Their orders are only ORDERED or RECEIVED (Statuses workbook): RECEIVED
+     * once any delivery is captured. An order Head Office has started receiving
+     * in the module stays open here while packs are outstanding, so the rest
+     * of the delivery can still be received.
+     */
+    private function settleOrderStatus(PurchaseOrder $order): void
+    {
+        if (! in_array($order->status, [null, PurchaseOrder::ORDERED, PurchaseOrder::RECEIVED], true)) {
+            return;
+        }
+
+        $outstanding = $order->lines()->get()->sum(fn ($l) => $l->outstandingPacks());
+        $status = $outstanding > 0.0005 ? PurchaseOrder::PARTIALLY_RECEIVED : PurchaseOrder::RECEIVED;
+        if ($order->status !== $status) {
+            $order->update(['status' => $status]);
+        }
     }
 
     private function transferRequest(string $kind, array $r): void

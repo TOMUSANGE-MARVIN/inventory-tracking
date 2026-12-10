@@ -23,6 +23,9 @@ class OutboundTransaction extends Model
     /** Could not be delivered after every retry. */
     public const FAILED = 'failed';
 
+    /** Kept for the record but never sent: their system moves this stock itself (config existing_system.post). */
+    public const NOT_SENT = 'not_sent';
+
     protected $fillable = [
         'idempotency_key', 'type', 'natural_key', 'method', 'path', 'payload', 'status', 'depends_on_id',
         'attempts', 'next_attempt_at', 'sent_at', 'response_status', 'response', 'es_reference', 'last_error',
@@ -36,6 +39,17 @@ class OutboundTransaction extends Model
             'next_attempt_at' => 'datetime',
             'sent_at' => 'datetime',
         ];
+    }
+
+    public static function label(?string $status): string
+    {
+        return match ($status) {
+            self::ACCEPTED => __('Accepted'),
+            self::REJECTED => __('Refused'),
+            self::FAILED => __('Failed to send'),
+            self::NOT_SENT => __('Not sent'),
+            default => __('Waiting to send'),
+        };
     }
 
     public function dependsOn(): BelongsTo
