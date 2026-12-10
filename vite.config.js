@@ -7,16 +7,10 @@ export default defineConfig({
     plugins: [
         tailwindcss(),
         laravel({
-            input: [
-                'resources/css/app.css',
-                'resources/js/app.js',
-                'resources/js/desktop.js',
-                'resources/css/desktop.css',
-            ],
+            input: ['resources/css/app.css', 'resources/js/app.js'],
             refresh: [
                 'resources/views/**/*.blade.php',
                 'app/Livewire/**/*.php',
-                'app/Actions/**/*.php',
                 'routes/**/*.php',
                 '!storage/**',
                 '!vendor/**',
@@ -42,7 +36,6 @@ export default defineConfig({
             output: {
                 manualChunks: {
                     charts: ['apexcharts'],
-                    realtime: ['pusher-js', 'laravel-echo'],
                 },
             },
         },

@@ -9,6 +9,7 @@ use App\Models\ProductWarehouse;
 use App\Models\Warehouse;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Str;
+use Override;
 
 /**
  * @extends \Illuminate\Database\Eloquent\Factories\Factory<\App\Models\Product>
@@ -31,7 +32,6 @@ class ProductFactory extends Factory
             'name' => $name,
             'code' => Str::random(5),
             'category_id' => 1,
-            'brand_id' => null,
             'slug' => Str::slug($name) . '-' . Str::uuid()->toString(),
             'unit' => 'pcs',
             'description' => fake()->sentence(),
@@ -74,7 +74,7 @@ class ProductFactory extends Factory
         ]);
     }
 
-    #[\Override]
+    #[Override]
     public function configure(): static
     {
         return $this->afterCreating(function (Product $product): void {

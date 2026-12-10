@@ -4,97 +4,40 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
-use App\Models\Language;
-use App\Models\Purchase;
-use App\Models\Sale;
-use App\Models\SalePayment;
 use App\Models\Setting;
-use App\Observers\PurchaseObserver;
-use App\Observers\SaleObserver;
-use App\Observers\SalePaymentObserver;
 use App\Observers\SettingsObserver;
-use Exception;
-use Illuminate\Http\Resources\Json\JsonResource;
-use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Facades\Session;
+use App\Services\ExistingSystem\ExistingSystemClient;
+use App\Services\ExistingSystem\FakeExistingSystemClient;
+use App\Services\ExistingSystem\HttpExistingSystemClient;
+use App\Support\Activity;
+use Illuminate\Auth\Events\Login;
+use Illuminate\Auth\Events\Logout;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\URL;
-use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Override;
 
 class AppServiceProvider extends ServiceProvider
 {
-    /**
-     * Register any application services.
-     */
     #[Override]
     public function register(): void
     {
-        $this->app->singleton('cart', fn ($app) => new \App\Support\Cart\CartManager($app));
-
-        $this->app->alias('cart', \App\Support\Cart\CartManager::class);
-
         // The existing system's API: the real one, or sample data shaped like it.
-        $this->app->singleton(\App\Services\ExistingSystem\ExistingSystemClient::class, fn () => config('existing_system.driver') === 'http'
-            ? new \App\Services\ExistingSystem\HttpExistingSystemClient(config('existing_system'))
-            : new \App\Services\ExistingSystem\FakeExistingSystemClient);
+        $this->app->singleton(ExistingSystemClient::class, fn () => config('existing_system.driver') === 'http'
+            ? new HttpExistingSystemClient(config('existing_system'))
+            : new FakeExistingSystemClient);
     }
 
-    /**
-     * Bootstrap any application services.
-     */
     public function boot(): void
     {
         if (config('app.force_https_scheme') || app()->environment('production')) {
             URL::forceScheme('https');
         }
 
-        View::share('languages', $this->getLanguages());
-
         Setting::observe(SettingsObserver::class);
-        Sale::observe(SaleObserver::class);
-        Purchase::observe(PurchaseObserver::class);
-        SalePayment::observe(SalePaymentObserver::class);
-
-        JsonResource::withoutWrapping();
 
         // The activity log: signing in and out.
-        \Illuminate\Support\Facades\Event::listen(\Illuminate\Auth\Events\Login::class, fn ($e) => \App\Support\Activity::record('auth.login', __('Signed in'), $e->user, userId: (string) $e->user->getAuthIdentifier()));
-        \Illuminate\Support\Facades\Event::listen(\Illuminate\Auth\Events\Logout::class, fn ($e) => $e->user && \App\Support\Activity::record('auth.logout', __('Signed out'), $e->user, userId: (string) $e->user->getAuthIdentifier()));
-
-        try {
-            if (Schema::hasTable('settings')) {
-                $settings = Setting::query()->first();
-                if ($settings && $settings->smtp_host) {
-                    config([
-                        'mail.mailer' => $settings->mail_mailer ?? config('mail.mailer'),
-                        'mail.mailers.smtp.host' => $settings->smtp_host,
-                        'mail.mailers.smtp.port' => $settings->smtp_port,
-                        'mail.mailers.smtp.username' => $settings->smtp_username,
-                        'mail.mailers.smtp.password' => $settings->smtp_password,
-                        'mail.mailers.smtp.encryption' => $settings->smtp_encryption,
-                        'mail.from.address' => $settings->mail_from_address,
-                        'mail.from.name' => $settings->mail_from_name ?? config('mail.from.name'),
-                    ]);
-                }
-            }
-        } catch (Exception) {
-            // Log or ignore
-        }
-    }
-
-    private function getLanguages()
-    {
-        try {
-            if (! Schema::hasTable('languages')) {
-                return;
-            }
-
-            return cache()->rememberForever('languages', fn () => Session::has('language')
-                ? Language::query()->pluck('name', 'code')->toArray()
-                : Language::query()->where('is_default', 1)->first());
-        } catch (Exception) {
-            return;
-        }
+        Event::listen(Login::class, fn ($e) => Activity::record('auth.login', __('Signed in'), $e->user, userId: (string) $e->user->getAuthIdentifier()));
+        Event::listen(Logout::class, fn ($e) => $e->user && Activity::record('auth.logout', __('Signed out'), $e->user, userId: (string) $e->user->getAuthIdentifier()));
     }
 }

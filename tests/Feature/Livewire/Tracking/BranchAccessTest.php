@@ -53,8 +53,8 @@ it('lets a branch admin into tracking but not into admin areas', function () {
     $this->get(route('dashboard'))->assertOk()->assertSee('Stock at Kansanga Branch');
     $this->get(route('tracking.transfers'))->assertOk();
     $this->get(route('team.index'))->assertForbidden();
-    $this->get(route('products.index'))->assertForbidden();
-    $this->get(route('pos.index'))->assertForbidden();
+    $this->get(route('warehouses.index'))->assertForbidden();
+    $this->get(route('integration.status'))->assertForbidden();
 });
 
 it('shows a branch admin only their branch on the dashboard', function () {

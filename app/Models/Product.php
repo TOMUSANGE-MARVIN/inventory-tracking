@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-use App\Scopes\ProductScope;
 use App\Support\HasAdvancedFilter;
 use App\Traits\HasUuid;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -13,7 +12,6 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Str;
@@ -22,7 +20,6 @@ use Override;
 /**
  * @property string                          $id
  * @property int                             $category_id
- * @property int|null                        $brand_id
  * @property string                          $name
  * @property string|null                     $code
  * @property string                          $slug
@@ -51,14 +48,9 @@ use Override;
  * @property-read mixed $average_cost
  * @property-read mixed $average_old_price
  * @property-read mixed $average_price
- * @property-read Brand|null $brand
  * @property-read Category $category
- * @property-read \Illuminate\Database\Eloquent\Collection<int, Movement> $movements
- * @property-read int|null $movements_count
  * @property-read \Illuminate\Notifications\DatabaseNotificationCollection<int, \Illuminate\Notifications\DatabaseNotification> $notifications
  * @property-read int|null $notifications_count
- * @property-read \Illuminate\Database\Eloquent\Collection<int, PriceHistory> $priceHistory
- * @property-read int|null $price_history_count
  * @property mixed $product_cost
  * @property mixed $product_price
  * @property-read mixed $total_quantity
@@ -78,7 +70,6 @@ use Override;
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Product whereAvailability($value)
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Product whereBarcodeSymbology($value)
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Product whereBest($value)
- * @method static \Illuminate\Database\Eloquent\Builder<static>|Product whereBrandId($value)
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Product whereCategoryId($value)
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Product whereCode($value)
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Product whereCost($value)
@@ -114,7 +105,6 @@ class Product extends Model
     use HasFactory;
     use HasUuid;
     use Notifiable;
-    use ProductScope;
     use SoftDeletes;
 
     public const ATTRIBUTES = [
@@ -243,30 +233,6 @@ class Product extends Model
     public function category(): BelongsTo
     {
         return $this->belongsTo(Category::class, 'category_id', 'id');
-    }
-
-    /**
-     * @return BelongsTo<Brand, $this>
-     */
-    public function brand(): BelongsTo
-    {
-        return $this->belongsTo(Brand::class, 'brand_id', 'id');
-    }
-
-    /**
-     * @return MorphMany<Movement, $this>
-     */
-    public function movements(): MorphMany
-    {
-        return $this->morphMany(Movement::class, 'movable');
-    }
-
-    /**
-     * @return HasMany<PriceHistory, $this>
-     */
-    public function priceHistory(): HasMany
-    {
-        return $this->hasMany(PriceHistory::class);
     }
 
     public static function ecommerceProducts()

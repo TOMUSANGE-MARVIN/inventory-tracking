@@ -94,7 +94,7 @@ new class extends Component
         $notification = Auth::user()->notifications()->findOrFail($id);
         $notification->markAsRead();
 
-        return redirect()->to($notification->data['route'] ?? route('notifications.manager'));
+        return redirect()->to($notification->data['route'] ?? route('dashboard'));
     }
 };
 ?>
@@ -268,7 +268,6 @@ new class extends Component
 
                 <footer class="shrink-0 px-4 py-3 bg-white dark:bg-gray-900 border-t border-gray-200/70 dark:border-gray-800 flex gap-2">
                     <a href="{{ route('tracking.lookup') }}" wire:navigate @click="open = false" class="btn-secondary flex-1 py-2"><i class="fas fa-map-marker-alt text-primary-600"></i>{{ __('Item lookup') }}</a>
-                    <a href="{{ route('notifications.manager') }}" wire:navigate @click="open = false" class="btn-secondary flex-1 py-2"><i class="fas fa-sliders-h text-primary-600"></i>{{ __('Settings') }}</a>
                 </footer>
             </aside>
         </div>

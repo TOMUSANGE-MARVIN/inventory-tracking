@@ -1,5 +1,5 @@
-@extends('errors::illustrated-layout')
+@extends('errors::layout')
 
-@section('title', __('Page Expired'))
 @section('code', '419')
-@section('message', __('Page Expired'))
+@section('title', __('Page expired'))
+@section('message', __('The page was open too long. Go back, refresh and try again.'))

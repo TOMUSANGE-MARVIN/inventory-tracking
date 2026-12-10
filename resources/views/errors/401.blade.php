@@ -1,5 +1,5 @@
-@extends('errors::illustrated-layout')
+@extends('errors::layout')
 
-@section('title', __('Unauthorized'))
 @section('code', '401')
-@section('message', __('Unauthorized'))
+@section('title', __('Sign in needed'))
+@section('message', __('Please sign in to see this page.'))

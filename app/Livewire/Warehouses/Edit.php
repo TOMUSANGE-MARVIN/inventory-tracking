@@ -6,7 +6,6 @@ namespace App\Livewire\Warehouses;
 
 use App\Livewire\Forms\WarehouseForm;
 use App\Models\Warehouse;
-use App\Services\WarehouseService;
 use App\Traits\WithAlert;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\On;
@@ -18,7 +17,7 @@ class Edit extends Component
 
     public bool $editModal = false;
 
-    public Warehouse $warehouse;
+    public ?Warehouse $warehouse = null;
 
     public WarehouseForm $form;
 
@@ -47,13 +46,13 @@ class Edit extends Component
         $this->editModal = true;
     }
 
-    public function update(WarehouseService $warehouseService): void
+    public function update(): void
     {
         abort_if(Gate::denies('warehouse_update'), 403);
 
         $this->form->validate();
 
-        $warehouseService->update($this->warehouse, $this->form->all());
+        $this->warehouse->update($this->form->all());
 
         $this->editModal = false;
 

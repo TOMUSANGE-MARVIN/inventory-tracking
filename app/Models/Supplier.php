@@ -8,7 +8,6 @@ use App\Support\HasAdvancedFilter;
 use App\Traits\HasUuid;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
@@ -24,7 +23,6 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property \Illuminate\Support\Carbon|null $deleted_at
  * @property \Illuminate\Support\Carbon|null $created_at
  * @property \Illuminate\Support\Carbon|null $updated_at
- * @property-read Purchase|null $purchases
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Supplier advancedFilter($data)
  * @method static \Database\Factories\SupplierFactory                    factory($count = null, $state = [])
@@ -86,12 +84,6 @@ class Supplier extends Model
     protected function casts(): array
     {
         return ['is_emergency_supplier' => 'boolean'];
-    }
-
-    /** @return HasOne<Purchase, $this> */
-    public function purchases(): HasOne
-    {
-        return $this->hasOne(Purchase::class);
     }
 
     protected function scopeSearchByName(mixed $query, mixed $name)

@@ -12,7 +12,6 @@ use App\Models\ProductWarehouse;
 use App\Models\StockScan;
 use App\Models\User;
 use App\Models\Warehouse;
-use App\Services\ProductHistory;
 use App\Services\StockTrackingService;
 use App\Services\TrackingReports;
 use Livewire\Livewire;
@@ -125,7 +124,7 @@ it('sends workers to the scan station from every other page', function () {
 
     $this->get(route('dashboard'))->assertRedirect(route('tracking.station'));
     $this->get(route('tracking.reports'))->assertRedirect(route('tracking.station'));
-    $this->get(route('products.index'))->assertRedirect(route('tracking.station'));
+    $this->get(route('profile.index'))->assertRedirect(route('tracking.station'));
     $this->get(route('tracking.station'))->assertOk()->assertSee('Hair chair 1')->assertDontSee(__('Stock tracking'));
 });
 
@@ -146,12 +145,6 @@ it('reports clients by branch, product, worker and per finished item', function 
         ->and($usage['byLocation']->firstWhere('location', 'Kansanga Branch')['clients'])->toBe(4)
         ->and($usage['byProduct']->first())->toMatchArray(['product' => 'Shampoo 5L', 'clients' => 4, 'per_unit' => 4.0, 'cost_per_client' => 15000.0])
         ->and($usage['byWorker']->first())->toMatchArray(['worker' => 'Aisha', 'station' => 'Hair chair 1', 'clients' => 4]);
-
-    // Product analytics shows the item's usage too.
-    $history = new ProductHistory((string) $this->product->id, today(), today());
-    $d = $history->details($history->units()->items())[$first->id];
-    expect($d['clients_all'])->toBe(4)
-        ->and($d['events']->firstWhere('action', ScanAction::SERVED_CLIENT)['clients'])->toBe(4);
 
     $this->get(route('tracking.reports', ['tab' => 'usage']))->assertOk()->assertSee(['By worker & station', 'Hair chair 1']);
     $this->get(route('tracking.reports.export', ['tab' => 'usage', 'format' => 'xlsx']))->assertOk();

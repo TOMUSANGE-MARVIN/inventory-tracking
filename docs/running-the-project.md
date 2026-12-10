@@ -1,77 +1,62 @@
-# Running the Project
+# Running the project
 
-MyStockMaster is designed to be easily deployed on any standard PHP 8.3 / Laravel v12 environment. It also supports being built as a standalone desktop application via NativePHP.
+## Requirements
 
-## Prerequisites
+- PHP 8.3 or newer, with the gd, intl, mbstring, pdo_mysql and zip extensions
+- Composer 2
+- Node.js 22 and npm 10
+- MySQL 8
 
-Ensure your environment meets the following requirements:
-- **PHP:** `^8.3`
-- **Composer:** `^2.7`
-- **Node.js:** `^22.x` & **npm:** `^10.x`
-- **Database:** MySQL 8.0+, PostgreSQL 14+, or SQLite 3.
+## First set-up
 
-## Standard Installation
+```bash
+composer install
+npm install
+cp .env.example .env
+php artisan key:generate
+```
 
-1. **Clone the Repository:**
-   ```bash
-   git clone https://github.com/zakarialabib/mystockmaster.git
-   cd mystockmaster
-   ```
+Create an empty MySQL database called `stock` (or change `DB_DATABASE` in `.env`), then:
 
-2. **Install PHP Dependencies:**
-   ```bash
-   composer install
-   ```
+```bash
+php artisan migrate --seed
+npm run build
+```
 
-3. **Environment Setup:**
-   Copy the `.env.example` file to `.env` and configure your database and mail settings.
-   ```bash
-   cp .env.example .env
-   php artisan key:generate
-   ```
+The seeder creates the roles, the Sparkle Salons settings and one Head Office admin: **admin@sparkle.test** / **password**. Change that password before the system is used for real.
 
-4. **Run Migrations & Seeders:**
-   Ensure your database is running and execute:
-   ```bash
-   php artisan migrate --seed
-   ```
+## Day to day
 
-5. **Install Node Dependencies & Build Assets:**
-   ```bash
-   npm install
-   npm run build
-   ```
+```bash
+composer dev
+```
 
-6. **Start the Application:**
-   Run the integrated development server using the concurrent `dev` script:
-   ```bash
-   composer dev
-   ```
-   This will simultaneously start the Laravel Server, Queue Worker, Vite server, and Log listener.
+This starts the web server, the queue worker, the log viewer and Vite together. Sign in at http://127.0.0.1:8000.
 
-## NativePHP Desktop Build
+The scheduled jobs (reading from the existing system, sending postings, low-stock checks and the daily summary) need the scheduler running as well:
 
-To run or build the application as a standalone desktop executable (macOS, Windows, Linux):
+```bash
+php artisan schedule:work
+```
 
-1. **Development Mode:**
-   ```bash
-   composer native:dev
-   ```
+On the server, use a cron entry instead:
 
-2. **Production Build:**
-   ```bash
-   php artisan native:build
-   ```
+```
+* * * * * cd /path/to/app && php artisan schedule:run >> /dev/null 2>&1
+```
 
-## Documentation Server
+## Sample data
 
-This Code Wiki is powered by Vitepress. To view it locally:
+With `EXISTING_SYSTEM_DRIVER=fake` the module reads sample products, branches, staff and bookings shaped like the existing system's. Copy them in with:
 
-1. **Start the Dev Server:**
-   ```bash
-   npm run docs:dev
-   ```
-2. **Build for Production:**
-   ```bash
-   npm run docs:build
-   ```
+```bash
+php artisan existing-system:sync
+```
+
+See [existing-system-integration.md](existing-system-integration.md) for the connection to the real system, and [test-checklist.md](test-checklist.md) for a full walk-through.
+
+## Tests
+
+```bash
+php artisan test
+```

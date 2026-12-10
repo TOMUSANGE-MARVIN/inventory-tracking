@@ -2,9 +2,6 @@ import './bootstrap';
 
 import { Livewire, Alpine } from '../../vendor/livewire/livewire/dist/livewire.esm';
 
-import flatpickr from 'flatpickr';
-window.flatpickr = flatpickr;
-
 import PerfectScrollbar from 'perfect-scrollbar';
 import 'perfect-scrollbar/css/perfect-scrollbar.css';
 window.PerfectScrollbar = PerfectScrollbar;
@@ -13,9 +10,6 @@ import './alerts';
 
 import ApexCharts from 'apexcharts';
 window.ApexCharts = ApexCharts;
-
-import Sortable from 'sortablejs';
-window.Sortable = Sortable;
 
 import stockScanner from './components/stock-scanner';
 Alpine.data('stockScanner', stockScanner);
@@ -28,9 +22,6 @@ import './theme-generator';
 
 import appModal from './components/modal';
 Alpine.data('appModal', appModal);
-
-import appDatepicker from './components/datepicker';
-Alpine.data('appDatepicker', appDatepicker);
 
 // Theme Utilities
 const Theme = {

@@ -4,69 +4,24 @@ declare(strict_types=1);
 
 namespace Database\Seeders;
 
-// use Illuminate\Database\Console\Seeds\WithoutModelEvents;
+use App\Support\AccessRoles;
 use Illuminate\Database\Seeder;
 
+/**
+ * A fresh install: the access roles, the first super admin, and the company
+ * settings. Locations, staff and products come from the existing system
+ * (php artisan existing-system:sync).
+ */
 class DatabaseSeeder extends Seeder
 {
-    /**
-     * Seed the application's database.
-     */
     public function run(): void
     {
-        // Check if comprehensive seeding is requested via environment variable
-        $useComprehensiveSeeding = env('COMPREHENSIVE_SEEDING', false);
-
-        if ($useComprehensiveSeeding) {
-            $this->runComprehensiveSeeding();
-        } else {
-            $this->runStandardSeeding();
-        }
-    }
-
-    /** Run standard seeding (original behavior) */
-    private function runStandardSeeding(): void
-    {
-        $this->command->info('Running standard database seeding...');
+        AccessRoles::ensure();
 
         $this->call([
-            RolesAndPermissionsSeeder::class,
-            SuperUserSeeder::class,
             CurrencySeeder::class,
             SettingsSeeder::class,
-            LanguagesSeeder::class,
-            ExpenseSeeder::class,
-            CategoriesSeeder::class,
-            BrandSeeder::class,
-            WarehouseSeeder::class,
-            ProductsSeeder::class,
-            CustomersSeeder::class,
-            SupplierSeeder::class,
-            SalesAndPurchasesSeeder::class,
-        ]);
-    }
-
-    /** Run comprehensive seeding with realistic data */
-    private function runComprehensiveSeeding(): void
-    {
-        $this->command->info('Running comprehensive database seeding...');
-
-        // First run essential system seeders
-        $this->call([
-            RolesAndPermissionsSeeder::class,
             SuperUserSeeder::class,
-            CurrencySeeder::class,
-            SettingsSeeder::class,
-            LanguagesSeeder::class,
-            ExpenseSeeder::class,
         ]);
-
-        // Then run comprehensive data seeding
-        $this->call(ComprehensiveDataSeeder::class);
-
-        // Finally run transaction seeders if they exist
-        if (class_exists(\Database\Seeders\SalesAndPurchasesSeeder::class)) {
-            $this->call(SalesAndPurchasesSeeder::class);
-        }
     }
 }

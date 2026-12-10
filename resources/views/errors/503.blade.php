@@ -1,5 +1,5 @@
-@extends('errors::illustrated-layout')
+@extends('errors::layout')
 
-@section('title', __('Service Unavailable'))
 @section('code', '503')
-@section('message', __('Service Unavailable'))
+@section('title', __('Down for maintenance'))
+@section('message', __('The system is being updated. Please try again shortly.'))

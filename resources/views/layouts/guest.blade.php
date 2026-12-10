@@ -48,7 +48,7 @@
             <div class="absolute -bottom-32 -left-16 w-[28rem] h-[28rem] rounded-full bg-primary-900/30 blur-3xl"></div>
 
             <div class="relative flex items-center gap-3">
-                <span class="w-10 h-10 rounded-xl bg-white/15 ring-1 ring-white/25 grid place-items-center"><i class="fas fa-route"></i></span>
+                <span class="w-10 h-10 rounded-xl bg-white/15 ring-1 ring-white/25 grid place-items-center"><span class="text-xl font-extrabold leading-none">S</span></span>
                 <div class="leading-none">
                     <div class="text-lg font-extrabold">{{ settings()->company_name ?? config('app.name') }}</div>
                     <div class="mt-1 text-[11px] font-semibold uppercase tracking-[0.2em] text-primary-100">{{ __('Stock tracking') }}</div>
@@ -81,7 +81,7 @@
             <div class="w-full max-w-sm">
                 {{-- Brand (mobile) --}}
                 <div class="lg:hidden mb-8 flex items-center justify-center gap-3">
-                    <span class="w-10 h-10 rounded-xl bg-primary-600 text-white grid place-items-center shadow-lg shadow-primary-600/30"><i class="fas fa-route"></i></span>
+                    <span class="w-10 h-10 rounded-xl bg-primary-600 text-white grid place-items-center shadow-lg shadow-primary-600/30"><span class="text-xl font-extrabold leading-none">S</span></span>
                     <div class="leading-none">
                         <div class="text-lg font-extrabold">{{ settings()->company_name ?? config('app.name') }}</div>
                         <div class="mt-1 text-[11px] font-semibold uppercase tracking-[0.2em] text-primary-600 dark:text-primary-400">{{ __('Stock tracking') }}</div>

@@ -1,5 +1,5 @@
-@extends('errors::illustrated-layout')
+@extends('errors::layout')
 
-@section('title', __('Forbidden'))
 @section('code', '403')
-@section('message', __($exception->getMessage() ?: 'Forbidden'))
+@section('title', __('No access'))
+@section('message', __($exception->getMessage() ?: 'Your account doesn\'t have access to this page. Ask Head Office if you think it should.'))

@@ -6,7 +6,6 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\Pivot;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Override;
@@ -27,8 +26,6 @@ use Override;
  * @property \Illuminate\Support\Carbon|null $created_at
  * @property \Illuminate\Support\Carbon|null $updated_at
  * @property-read Product|null $product
- * @property-read \Illuminate\Database\Eloquent\Collection<int, Movement> $productMovements
- * @property-read int|null $product_movements_count
  * @property-read Warehouse $warehouse
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static>|ProductWarehouse newModelQuery()
@@ -100,14 +97,6 @@ class ProductWarehouse extends Pivot
     public function warehouse(): BelongsTo
     {
         return $this->belongsTo(Warehouse::class);
-    }
-
-    /**
-     * @return HasMany<Movement, $this>
-     */
-    public function productMovements(): HasMany
-    {
-        return $this->hasMany(Movement::class);
     }
 
     protected function cost(): Attribute

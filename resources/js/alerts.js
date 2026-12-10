@@ -1,5 +1,4 @@
-// Custom Alert System for myStockMaster
-// Handles alert events dispatched from Livewire components
+// Shows the alert and confirm events that Livewire components dispatch.
 
 // Initialize alert system when DOM is loaded
 document.addEventListener('DOMContentLoaded', function () {

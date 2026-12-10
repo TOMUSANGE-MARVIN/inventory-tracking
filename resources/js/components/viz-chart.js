@@ -1,13 +1,12 @@
-// Dashboard charts on ApexCharts. Colours come from the validated categorical
-// palette (light and dark steps validated against the card surfaces), assigned
-// in fixed order so each series/location always keeps its colour.
+// Dashboard charts (ApexCharts). Colours are handed out in a fixed order so
+// each series or location keeps the same colour on every chart.
 
 const PALETTE = {
     light: ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948'],
     dark: ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9', '#e66767'],
 };
 
-// Named metric colours (same hues/steps as the palette; pairings validated where they share a chart).
+// Fixed colours for named metrics, taken from the same palette.
 const NAMED = {
     light: {
         blue: '#2a78d6',

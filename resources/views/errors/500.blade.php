@@ -1,5 +1,5 @@
-@extends('errors::illustrated-layout')
+@extends('errors::layout')
 
-@section('title', __('Server Error'))
 @section('code', '500')
-@section('message', __('Server Error'))
+@section('title', __('Something went wrong'))
+@section('message', __('The error has been logged. Please try again, and tell Head Office if it keeps happening.'))

@@ -32,7 +32,7 @@ abstract class TestCase extends BaseTestCase
 
     protected function getMasterAdmin(): User
     {
-        $user = User::query()->where('email', 'admin@gmail.com')->first();
+        $user = User::query()->where('email', 'admin@sparkle.test')->first();
 
         if ($user === null) {
             throw new RuntimeException('Master admin not found. Ensure DatabaseSeeder runs (SuperUserSeeder).');

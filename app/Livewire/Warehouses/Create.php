@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Livewire\Warehouses;
 
 use App\Livewire\Forms\WarehouseForm;
-use App\Services\WarehouseService;
+use App\Models\Warehouse;
 use App\Traits\WithAlert;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\On;
@@ -36,11 +36,11 @@ class Create extends Component
         $this->createModal = true;
     }
 
-    public function create(WarehouseService $warehouseService): void
+    public function create(): void
     {
         $this->form->validate();
 
-        $warehouseService->create($this->form->all());
+        Warehouse::query()->create($this->form->all());
 
         $this->alert('success', __('Warehouse created successfully.'));
 

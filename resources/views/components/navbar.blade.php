@@ -36,13 +36,6 @@
             <i x-show="isDarkMode" class="fas fa-sun"></i>
         </button>
 
-        @can('sale_access')
-            <a href="{{ route('pos.index') }}" wire:navigate title="{{ __('Point of sale') }}"
-                class="inline-flex items-center gap-2 h-9 px-2.5 sm:px-3.5 rounded-lg bg-primary-600 text-white text-sm font-semibold shadow-sm shadow-primary-600/30 hover:bg-primary-700 transition">
-                <i class="fas fa-cash-register"></i><span class="hidden sm:inline">{{ __('POS') }}</span>
-            </a>
-        @endcan
-
         @can('show_notifications')
             <div class="flex items-center">
                 <livewire:notification-bell />
@@ -68,16 +61,6 @@
                 <x-dropdown-link :href="route('profile.index')" wire:navigate class="text-sm text-gray-700 dark:text-gray-300">
                     <i class="fas fa-user w-4 mr-2 text-primary-500"></i>{{ __('Profile') }}
                 </x-dropdown-link>
-                @can('setting_access')
-                    <x-dropdown-link :href="route('settings.index')" wire:navigate class="text-sm text-gray-700 dark:text-gray-300">
-                        <i class="fas fa-cog w-4 mr-2 text-primary-500"></i>{{ __('Settings') }}
-                    </x-dropdown-link>
-                @endcan
-                @role('admin')
-                    <x-dropdown-link class="text-sm text-gray-700 dark:text-gray-300">
-                        <livewire:cache-clear />
-                    </x-dropdown-link>
-                @endrole
                 <div class="border-t border-gray-100 dark:border-gray-800 my-1"></div>
                 <livewire:layout.navigation />
             </x-slot>
